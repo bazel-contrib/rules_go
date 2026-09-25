@@ -27,7 +27,7 @@ func nogo(args []string) error {
 	var importPath, packagePath, nogoPath, packageListPath, goVersion string
 	var testFilter string
 	var outFactsPath, outPath string
-	var coverMode string
+	var stdlibExport string
 	var factsOnly bool
 	fs.Var(&unfilteredSrcs, "src", ".go, .c, .cc, .m, .mm, .s, or .S file to be filtered and checked")
 	fs.Var(&ignoreSrcs, "ignore_src", ".go, .c, .cc, .m, .mm, .s, or .S file to be filtered and checked, but with its diagnostics ignored")
@@ -45,7 +45,7 @@ func nogo(args []string) error {
 	fs.StringVar(&packagePath, "p", "", "The package path (importmap) of the package being compiled")
 	fs.StringVar(&packageListPath, "package_list", "", "The file containing the list of standard library packages")
 	fs.Var(&recompileInternalDeps, "recompile_internal_deps", "The import path of the direct dependencies that needs to be recompiled.")
-	fs.StringVar(&coverMode, "cover_mode", "", "The coverage mode to use. Empty if coverage instrumentation should not be added.")
+	fs.StringVar(&stdlibExport, "stdlib_export", "", "Standard-library go list -export directory")
 	fs.StringVar(&testFilter, "testfilter", "off", "Controls test package filtering")
 	fs.StringVar(&nogoPath, "nogo", "", "The nogo binary")
 	fs.StringVar(&goVersion, "go_version", "", "The SDK Go version to forward to nogo, without the leading 'go' prefix (for example 1.24.3).")
@@ -92,26 +92,41 @@ func nogo(args []string) error {
 	}
 	defer cleanup()
 
-	compilingWithCgo := os.Getenv("CGO_ENABLED") == "1" && haveCgo
-	importcfgPath, imports, err := checkImportsAndBuildCfg(goenv, importPath, srcs, deps, packageListPath, recompileInternalDeps, compilingWithCgo, coverMode, workDir)
+	// Only source imports participate in strict-deps checking. The cgo-generated
+	// sources are included above, and analysis never sees coverage rewriting.
+	imports, err := checkImports(srcs.goSrcs, deps, packageListPath, importPath, recompileInternalDeps)
 	if err != nil {
 		return err
 	}
-
-	// Match buildImportcfgFileForCompile: iterate in source import order and
-	// select the last producer if multiple imports have the same canonical path.
+	if os.Getenv("CGO_ENABLED") == "1" && haveCgo {
+		imports["runtime/cgo"] = nil
+		imports["syscall"] = nil
+		imports["unsafe"] = nil
+	}
 	var paths []string
 	for path := range imports {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
+	var cfg bytes.Buffer
 	selectedFacts := make(map[string]string)
 	for _, path := range paths {
 		if arc := imports[path]; arc != nil {
+			if path != arc.packagePath {
+				fmt.Fprintf(&cfg, "importmap %s=%s\n", path, arc.packagePath)
+			}
+			fmt.Fprintf(&cfg, "packagefile %s=%s\n", arc.packagePath, arc.file)
+			// Bind facts to the same archive as the type import, not to
+			// another declared dependency with the same canonical path.
 			selectedFacts[arc.packagePath] = factsByArchive[arc.file]
 		} else {
+			fmt.Fprintf(&cfg, "packagefile %s=%s\n", path, filepath.Join(stdlibExport, filepath.FromSlash(path)+".x"))
 			delete(selectedFacts, path)
 		}
+	}
+	importcfgPath := filepath.Join(workDir, "nogo.importcfg")
+	if err := os.WriteFile(importcfgPath, cfg.Bytes(), 0o666); err != nil {
+		return err
 	}
 
 	var otherFiles []string
