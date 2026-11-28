@@ -62,7 +62,18 @@ over the `go` directive. If neither directive is present, rules_go selects its m
 
 You can register multiple Go SDKs and select which one to use on a per-target basis using [`go_cross_binary`](rules.md#go_cross_binary).
 As long as you specify the `version` of an SDK, it will be downloaded lazily, that is, only when it is actually needed during a particular build.
-The usual rules of [toolchain resolution](https://bazel.build/extending/toolchains#toolchain-resolution) apply, with SDKs registered in the root module taking precedence over those registered in dependencies.
+The usual rules of [toolchain resolution](https://bazel.build/extending/toolchains#toolchain-resolution) apply, with SDKs registered in the root module taking precedence over the default SDKs provided by rules_go.
+
+Only the root module and rules_go register SDKs.
+`go_sdk` ignores the `download`, `from_file` and `wrap` tags of all other modules, as every registered SDK adds a toolchain per target platform that Bazel analyzes in each configuration that runs toolchain resolution.
+rules_go's default SDKs are only registered for exec platforms that no SDK of the root module covers.
+A tag without `goos` and `goarch` covers the host platform, and a `download` tag with a `version` or a `from_file` tag also covers the common remote execution platforms.
+This matches the [toolchain registration rules proposed for Bazel](https://github.com/bazelbuild/bazel/discussions/32428).
+If you rely on SDKs registered by dependencies, for example to select them with `go_cross_binary`, register them in the root module or restore the previous behavior with:
+
+```starlark
+go_sdk.legacy_register_non_root_sdks()
+```
 
 ### Using a Go SDK
 

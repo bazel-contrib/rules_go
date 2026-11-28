@@ -22,6 +22,7 @@ Contents
 * `.. _#2067: https://github.com/bazelbuild/rules_go/issues/2067 <cgo/README.rst>`_
 * `Runfiles functionality <runfiles/README.rst>`_
 * `go_download_sdk <go_download_sdk/README.rst>`_
+* `go_sdk registration <go_sdk_registration/README.rst>`_
 * `race instrumentation <race/README.rst>`_
 * `stdlib functionality <stdlib/README.rst>`_
 * `Basic go_binary functionality <go_binary/README.rst>`_
