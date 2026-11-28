@@ -131,6 +131,12 @@ _wrap_tag = tag_class(
     },
 )
 
+_legacy_register_non_root_sdks_tag = tag_class(
+    doc = """Also register the SDKs that modules other than the root module and rules_go request, and register all of rules_go's default SDKs.
+
+By default, `go_sdk` ignores the `download`, `from_file` and `wrap` tags of modules other than the root module and rules_go, and registers rules_go's default SDKs only for exec platforms that no SDK of the root module covers. This tag restores the previous behavior. Only honored in the root module.""",
+)
+
 _from_file_tag = tag_class(
     doc = """Use a specific Go SDK version described by a `go.mod` or `go.work` file.  Optionally supply GOOS, GOARCH, and download from a customisable URL, and apply local patches or set experiments.""",
     attrs = _COMMON_TAG_ATTRS | {
@@ -159,6 +165,15 @@ _COMMON_EXEC_PLATFORMS = [
 # targets using any of these toolchains due to the changed repository name.
 _MAX_NUM_TOOLCHAINS = 9999
 _TOOLCHAIN_INDEX_PAD_LENGTH = len(str(_MAX_NUM_TOOLCHAINS))
+
+def drop_shadowed_non_root_toolchains(toolchains, host_goos, host_goarch):
+    """Drops the toolchains of non-root SDKs for exec platforms that a root module SDK covers."""
+
+    def exec_platform(toolchain):
+        return (toolchain.goos or host_goos, toolchain.goarch or host_goarch)
+
+    root_exec_platforms = {exec_platform(t): None for t in toolchains if t.root}
+    return [t for t in toolchains if t.root or exec_platform(t) not in root_exec_platforms]
 
 def _go_sdk_impl(ctx):
     nogo = DEFAULT_NOGO
@@ -240,7 +255,19 @@ def _go_sdk_impl(ctx):
         used_sdks_by_version[version] = sdks
         return sdks
 
+    legacy_register_non_root_sdks = any([
+        module.is_root and module.tags.legacy_register_non_root_sdks
+        for module in ctx.modules
+    ])
+
     for module in ctx.modules:
+        # Only the root module and rules_go, which provides the default SDKs, get to register SDKs.
+        # This matches the toolchain registration rules proposed in
+        # https://github.com/bazelbuild/bazel/discussions/32428 and keeps SDKs that dependencies
+        # request from adding toolchains that every configuration has to analyze.
+        if not legacy_register_non_root_sdks and not module.is_root and module.name != "rules_go":
+            continue
+
         # Apply wrapped toolchains first to override specific platforms from the
         # default toolchain or any downloads.
         for index, wrap_tag in enumerate(module.tags.wrap):
@@ -259,6 +286,7 @@ def _go_sdk_impl(ctx):
                 gofips140 = wrap_tag.gofips140,
             )
             toolchains.append(struct(
+                root = module.is_root,
                 goos = wrap_tag.goos,
                 goarch = wrap_tag.goarch,
                 sdk_repo = name,
@@ -332,6 +360,7 @@ def _go_sdk_impl(ctx):
                 first_host_compatible_toolchain = first_host_compatible_toolchain or "@{}//:host_compatible_root_file".format(name)
 
             toolchains.append(struct(
+                root = module.is_root,
                 goos = download_tag.goos,
                 goarch = download_tag.goarch,
                 sdk_repo = name,
@@ -369,6 +398,7 @@ def _go_sdk_impl(ctx):
                     )
 
                     toolchains.append(struct(
+                        root = module.is_root,
                         goos = goos,
                         goarch = goarch,
                         sdk_repo = default_name,
@@ -397,6 +427,7 @@ def _go_sdk_impl(ctx):
             )
 
             toolchains.append(struct(
+                root = module.is_root,
                 goos = "",
                 goarch = "",
                 sdk_repo = name,
@@ -406,6 +437,10 @@ def _go_sdk_impl(ctx):
             first_host_compatible_toolchain = first_host_compatible_toolchain or "@{}//:host_compatible_root_file".format(name)
 
     host_compatible_toolchain(name = "go_host_compatible_sdk_label", toolchain = first_host_compatible_toolchain)
+    if not legacy_register_non_root_sdks:
+        # The repositories of the dropped default SDKs are still created as they may be referenced
+        # by name, e.g. @go_default_sdk.
+        toolchains = drop_shadowed_non_root_toolchains(toolchains, host_detected_goos, host_detected_goarch)
     if len(toolchains) > _MAX_NUM_TOOLCHAINS:
         fail("more than {} go_sdk tags are not supported".format(_MAX_NUM_TOOLCHAINS))
 
@@ -507,6 +542,7 @@ go_sdk = module_extension(
         "nogo": _nogo_tag,
         "wrap": _wrap_tag,
         "from_file": _from_file_tag,
+        "legacy_register_non_root_sdks": _legacy_register_non_root_sdks_tag,
     },
     # The choice of a host-compatible SDK is expressed in repository rule attribute values and
     # depends on host OS and architecture.
