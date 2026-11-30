@@ -19,7 +19,7 @@ load("//go/private:platforms.bzl", "GOARCH_CONSTRAINTS", "GOOS_CONSTRAINTS")
 
 MIN_SUPPORTED_VERSION = (1, 20, 0)
 
-GOFIPS140_DOC = "EXPERIMENTAL: The GOFIPS140 mode to build with: 'off', 'latest', or a snapshot in the SDK's lib/fips140 such as 'v1.0.0' or 'certified'."
+GOFIPS140_DOC = "EXPERIMENTAL: The GOFIPS140 mode to build with: 'off', 'latest', a snapshot in the SDK's lib/fips140 such as 'v1.0.0' or 'certified', or 'auto' to use the GOFIPS140 set in the SDK's go.env."
 
 def _go_host_sdk_impl(ctx):
     goroot = _detect_host_sdk(ctx)
@@ -534,7 +534,25 @@ def _fips_snapshot_packages(ctx, goroot, gofips140):
         fail("gofips140 = '{}': found no Go sources in {}".format(gofips140, zip_path))
     return fips_snapshot_import_paths(go_files, version)
 
+def go_env_value(content, key):
+    """Returns the value the content of a go.env file sets for key, or None.
+
+    As in the go command, a line is either KEY=VALUE or ignored, and the first
+    assignment wins.
+    """
+    for line in content.splitlines():
+        k, sep, v = line.partition("=")
+        if sep and k == key:
+            return v
+    return None
+
 def _sdk_build_file(ctx, platform, version, experiments, goroot, gofips140 = "off", sdk_build_file_override = None):
+    # Vendor FIPS SDKs enable GOFIPS140 in $GOROOT/go.env, which only the go
+    # command reads.
+    if gofips140 == "auto":
+        go_env = ctx.path("{}/go.env".format(goroot))
+        gofips140 = (go_env_value(ctx.read(go_env), "GOFIPS140") if go_env.exists else None) or "off"
+
     parsed_version = parse_version(version)
     if gofips140 != "off" and parsed_version and parsed_version[:2] < (1, 24):
         fail("gofips140 = '{}' requires Go 1.24 or later, but the SDK version is {}".format(gofips140, version))

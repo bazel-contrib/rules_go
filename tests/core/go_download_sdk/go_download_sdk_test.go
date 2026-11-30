@@ -442,6 +442,58 @@ use_repo(go_sdk, "go_sdk_fips")
 	}
 }
 
+// With gofips140 = "auto", the GOFIPS140 that a vendor FIPS SDK sets in its
+// go.env is used. Without it, go.env is ignored.
+func TestGoFIPS140Auto(t *testing.T) {
+	patch := []byte(`--- a/go.env
++++ b/go.env
+@@ -10,3 +10,4 @@
+ # Automatically download newer toolchains as directed by go.mod files.
+ # See https://go.dev/doc/toolchain for details.
+ GOTOOLCHAIN=auto
++GOFIPS140=v1.0.0
+`)
+	if err := os.WriteFile("go_env_fips.patch", patch, 0666); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove("go_env_fips.patch"); err != nil {
+			t.Errorf("error removing go_env_fips.patch: %v", err)
+		}
+	})
+
+	for _, test := range []struct {
+		desc, attr string
+		wantFIPS   bool
+	}{
+		{desc: "auto", attr: `gofips140 = "auto",`, wantFIPS: true},
+		{desc: "default"},
+	} {
+		t.Run(test.desc, func(t *testing.T) {
+			withModuleSDK(t, `go_sdk.download(
+    name = "go_sdk_fips",
+    version = "1.24.0",
+    patch_strip = 1,
+    patches = ["//:go_env_fips.patch"],
+    `+test.attr+`
+)
+use_repo(go_sdk, "go_sdk_fips")
+`)
+
+			if err := bazel_testing.RunBazel("build", "//:fips_test"); err != nil {
+				t.Fatal(err)
+			}
+			err := bazel_testing.RunBazel("test", "//:fips_test")
+			if test.wantFIPS && err != nil {
+				t.Fatal(err)
+			}
+			if !test.wantFIPS && err == nil {
+				t.Fatal("expected fips_test to fail without FIPS mode")
+			}
+		})
+	}
+}
+
 // The SDK must have the requested snapshot, SDKs before Go 1.24 do not know
 // GOFIPS140, and the bootstrap SDK build file does not pass it on. All must be
 // rejected rather than silently producing a non-FIPS build.

@@ -1,5 +1,5 @@
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
-load("//go/private:sdk.bzl", "fips_snapshot_import_paths", "go_toolchains_single_definition")
+load("//go/private:sdk.bzl", "fips_snapshot_import_paths", "go_env_value", "go_toolchains_single_definition")
 load("//go/private/rules:sdk.bzl", "package_list")
 
 def _go_toolchains_single_definition_with_version_test(ctx):
@@ -109,6 +109,25 @@ def _fips_snapshot_import_paths_test(ctx):
 
 fips_snapshot_import_paths_test = unittest.make(_fips_snapshot_import_paths_test)
 
+def _go_env_value_test(ctx):
+    env = unittest.begin(ctx)
+
+    content = """# GOFIPS140=latest
+GOPROXY=https://proxy.golang.org,direct
+GOFIPS140=v1.0.0
+ GOFIPS140=off
+GOTOOLCHAIN=auto
+"""
+    asserts.equals(env, "v1.0.0", go_env_value(content, "GOFIPS140"))
+    asserts.equals(env, "https://proxy.golang.org,direct", go_env_value(content, "GOPROXY"))
+    asserts.equals(env, None, go_env_value(content, "GOSUMDB"))
+    asserts.equals(env, "v1.0.0", go_env_value(content + "GOFIPS140=certified\n", "GOFIPS140"))
+    asserts.equals(env, None, go_env_value("", "GOFIPS140"))
+
+    return unittest.end(env)
+
+go_env_value_test = unittest.make(_go_env_value_test)
+
 def _package_list_fips_out_test_impl(ctx):
     env = analysistest.begin(ctx)
 
@@ -143,4 +162,5 @@ def sdk_test_suite():
         go_toolchains_single_definition_with_version_test,
         go_toolchains_single_definition_without_version_test,
         fips_snapshot_import_paths_test,
+        go_env_value_test,
     )
