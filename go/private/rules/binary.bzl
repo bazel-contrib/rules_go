@@ -525,6 +525,12 @@ go_non_executable_binary = go_rule(executable = False, **_go_binary_kwargs(
     go_cc_aspects = [_go_cc_aspect],
 ))
 
+# go build runs up to GOMAXPROCS compiles at once, so the action reserves that many cores.
+_GO_TOOL_BINARY_PROCS = 4
+
+def _go_tool_binary_resources(_os, _inputs_size):
+    return {"cpu": _GO_TOOL_BINARY_PROCS}
+
 def _go_tool_binary_impl(ctx):
     # Keep in mind that the actions registered by this rule may not be
     # sandboxed, so care must be taken to make them hermetic, for example by
@@ -548,7 +554,7 @@ def _go_tool_binary_impl(ctx):
         # way under Windows to create unique temporary dir.
         gotmp = ctx.actions.declare_directory("gotmp")
         cmd = """@echo off
-set GOMAXPROCS=1
+set GOMAXPROCS={gomaxprocs}
 set GOCACHE=%cd%\\{gotmp}\\gocache
 set GOPATH=%cd%"\\{gotmp}\\gopath
 set GOTOOLCHAIN=local
@@ -571,6 +577,7 @@ exit /b %GO_EXIT_CODE%
             gotmp = gotmp.path.replace("/", "\\"),
             go = sdk.go.path.replace("/", "\\"),
             goexperiment = sdk.experiments,
+            gomaxprocs = _GO_TOOL_BINARY_PROCS,
             out = out.path,
             out_pack = ctx.outputs.out_pack.path,
             out_covdata = ctx.outputs.out_covdata.path,
@@ -591,6 +598,7 @@ exit /b %GO_EXIT_CODE%
             toolchain = None,
             outputs = [out, ctx.outputs.out_pack, ctx.outputs.out_covdata, gotmp],
             mnemonic = "GoToolchainBinaryBuild",
+            resource_set = _go_tool_binary_resources,
         )
     else:
         # Pass (potentially) generated files in via args to support path mapping.
@@ -619,7 +627,7 @@ exit /b %GO_EXIT_CODE%
             arguments = [args],
             tools = [sdk.go],
             env = {
-                "GOMAXPROCS": "1",
+                "GOMAXPROCS": str(_GO_TOOL_BINARY_PROCS),
                 "GOTOOLCHAIN": "local",
                 "GO111MODULE": "off",
                 "GOTELEMETRY": "off",
@@ -636,6 +644,7 @@ exit /b %GO_EXIT_CODE%
             outputs = [out, ctx.outputs.out_pack, ctx.outputs.out_covdata],
             execution_requirements = SUPPORTS_PATH_MAPPING_REQUIREMENT,
             mnemonic = "GoToolchainBinaryBuild",
+            resource_set = _go_tool_binary_resources,
         )
 
     return [DefaultInfo(
