@@ -1,5 +1,6 @@
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
-load("//go/private:sdk.bzl", "fips_snapshot_import_paths", "go_toolchains_single_definition")
+load("//go/private:extensions.bzl", "select_host_compatible_toolchain")
+load("//go/private:sdk.bzl", "fips_snapshot_import_paths", "go_toolchains_build_file_content", "go_toolchains_single_definition")
 load("//go/private/rules:sdk.bzl", "package_list")
 
 def _go_toolchains_single_definition_with_version_test(ctx):
@@ -123,6 +124,52 @@ def _package_list_fips_out_test_impl(ctx):
 
 package_list_fips_out_test = analysistest.make(_package_list_fips_out_test_impl)
 
+def _fake_repository_ctx(os_name, os_arch):
+    return struct(os = struct(name = os_name, arch = os_arch))
+
+def _hub_content(host_os_name, host_os_arch):
+    return go_toolchains_build_file_content(
+        _fake_repository_ctx(host_os_name, host_os_arch),
+        prefixes = ["0000_", "0001_", "0002_"],
+        geese = ["", "linux", "darwin"],
+        goarchs = ["", "amd64", "arm64"],
+        sdk_repos = ["sdk", "sdk_linux_amd64", "sdk_darwin_arm64"],
+        sdk_types = ["remote", "remote", "remote"],
+        sdk_versions = ["1.23.0", "1.23.0", "1.23.0"],
+        host_shadowed = [1, 2],
+    )
+
+def _go_toolchains_build_file_content_drops_host_shadowed_test(ctx):
+    env = unittest.begin(ctx)
+
+    linux = _hub_content("linux", "amd64")
+    asserts.true(env, "go_toolchain_repo = \"@sdk\"" in linux)
+    asserts.false(env, "@sdk_linux_amd64" in linux, "the host's own SDK must not be registered next to the generic one")
+    asserts.true(env, "@sdk_darwin_arm64" in linux)
+
+    mac = _hub_content("mac os x", "aarch64")
+    asserts.true(env, "go_toolchain_repo = \"@sdk\"" in mac)
+    asserts.true(env, "@sdk_linux_amd64" in mac)
+    asserts.false(env, "@sdk_darwin_arm64" in mac, "the host's own SDK must not be registered next to the generic one")
+
+    return unittest.end(env)
+
+go_toolchains_build_file_content_drops_host_shadowed_test = unittest.make(_go_toolchains_build_file_content_drops_host_shadowed_test)
+
+def _select_host_compatible_toolchain_test(ctx):
+    env = unittest.begin(ctx)
+
+    toolchains = ["@windows//:root", "@linux//:root", "@any//:root"]
+    geese = ["windows", "linux", ""]
+    goarchs = ["amd64", "amd64", ""]
+    asserts.equals(env, "@linux//:root", select_host_compatible_toolchain(toolchains, geese, goarchs, "linux", "amd64"))
+    asserts.equals(env, "@any//:root", select_host_compatible_toolchain(toolchains, geese, goarchs, "darwin", "arm64"))
+    asserts.equals(env, None, select_host_compatible_toolchain(toolchains[:2], geese[:2], goarchs[:2], "darwin", "arm64"))
+
+    return unittest.end(env)
+
+select_host_compatible_toolchain_test = unittest.make(_select_host_compatible_toolchain_test)
+
 def sdk_test_suite():
     package_list(
         name = "sdk_tests_package_list",
@@ -143,4 +190,6 @@ def sdk_test_suite():
         go_toolchains_single_definition_with_version_test,
         go_toolchains_single_definition_without_version_test,
         fips_snapshot_import_paths_test,
+        go_toolchains_build_file_content_drops_host_shadowed_test,
+        select_host_compatible_toolchain_test,
     )

@@ -272,9 +272,11 @@ def go_toolchains_build_file_content(
         goarchs,
         sdk_repos,
         sdk_types,
-        sdk_versions):
+        sdk_versions,
+        host_shadowed = []):
     if not _have_same_length(prefixes, geese, goarchs, sdk_repos, sdk_types, sdk_versions):
         fail("all lists must have the same length")
+    host_goos, host_goarch = detect_host_platform(ctx)
 
     loads = [
         """load("@io_bazel_rules_go//go/private:bazel_toolchains.bzl", "declare_bazel_toolchains")""",
@@ -284,6 +286,8 @@ def go_toolchains_build_file_content(
     ]
 
     for i in range(len(geese)):
+        if i in host_shadowed and geese[i] == host_goos and goarchs[i] == host_goarch:
+            continue
         definition = go_toolchains_single_definition(
             ctx,
             prefix = prefixes[i],
@@ -309,6 +313,7 @@ def _go_multiple_toolchains_impl(ctx):
             sdk_repos = ctx.attr.sdk_repos,
             sdk_types = ctx.attr.sdk_types,
             sdk_versions = ctx.attr.sdk_versions,
+            host_shadowed = ctx.attr.host_shadowed,
         ),
         executable = False,
     )
@@ -322,6 +327,9 @@ go_multiple_toolchains = repository_rule(
         "sdk_versions": attr.string_list(mandatory = True),
         "geese": attr.string_list(mandatory = True),
         "goarchs": attr.string_list(mandatory = True),
+        "host_shadowed": attr.int_list(
+            doc = "Indices of toolchains to drop when their goos and goarch are the host's, which an earlier toolchain for the host covers",
+        ),
     },
 )
 

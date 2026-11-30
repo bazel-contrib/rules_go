@@ -16,19 +16,40 @@ load("//go/private:go_mod.bzl", "version_from_go_mod", "version_from_go_work")
 load("//go/private:nogo.bzl", "DEFAULT_NOGO", "NOGO_DEFAULT_EXCLUDES", "NOGO_DEFAULT_INCLUDES", "go_register_nogo")
 load("//go/private:sdk.bzl", "GOFIPS140_DOC", "detect_host_platform", "fetch_sdks_by_version", "go_download_sdk_rule", "go_host_sdk_rule", "go_multiple_toolchains", "go_wrap_sdk_rule")
 
+def select_host_compatible_toolchain(toolchains, geese, goarchs, host_goos, host_goarch):
+    """Returns the first of toolchains whose goos and goarch are empty or the host's, or None."""
+    for toolchain, goos, goarch in zip(toolchains, geese, goarchs):
+        if (not goos or goos == host_goos) and (not goarch or goarch == host_goarch):
+            return toolchain
+    return None
+
 def host_compatible_toolchain_impl(ctx):
+    # The host is detected here rather than in the module extension so that the extension's result,
+    # and thus its lockfile entry, is the same on every host.
+    host_goos, host_goarch = detect_host_platform(ctx)
+    toolchain = select_host_compatible_toolchain(ctx.attr.toolchains, ctx.attr.geese, ctx.attr.goarchs, host_goos, host_goarch)
+    if not toolchain:
+        fail("no Go SDK is compatible with the host platform {}_{}".format(host_goos, host_goarch))
     ctx.file("BUILD.bazel")
     ctx.file("defs.bzl", content = """
 HOST_COMPATIBLE_SDK = Label({})
-""".format(repr(ctx.attr.toolchain)))
+""".format(repr(toolchain)))
 
 host_compatible_toolchain = repository_rule(
     implementation = host_compatible_toolchain_impl,
     attrs = {
-        # We cannot use attr.label for the `toolchain` attribute since the module extension cannot
+        # We cannot use attr.label for the `toolchains` attribute since the module extension cannot
         # refer to the repositories it creates by their apparent repository names.
-        "toolchain": attr.string(
-            doc = "The apparent label of a `ROOT` file in the repository of a host compatible toolchain created by the `go_sdk` extension",
+        "toolchains": attr.string_list(
+            doc = "The apparent labels of the `ROOT` files in the repositories of the toolchains created by the `go_sdk` extension, in order of preference",
+            mandatory = True,
+        ),
+        "geese": attr.string_list(
+            doc = "The GOOS each toolchain runs on, or an empty string if it runs on any host",
+            mandatory = True,
+        ),
+        "goarchs": attr.string_list(
+            doc = "The GOARCH each toolchain runs on, or an empty string if it runs on any host",
             mandatory = True,
         ),
     },
@@ -202,11 +223,11 @@ def _go_sdk_impl(ctx):
         else:
             multi_version_module[module.name] = False
 
-    # We remember the first host compatible toolchain declared by the download, host, and from_file tags.
+    # We remember the toolchains declared by the download, host, and from_file tags, so that the
+    # first host compatible one can be picked when the host is known.
     # The order follows bazel's iteration over modules (the toolchains declared by the root module are considered first).
     # We know that at least `go_default_sdk` (which is declared by the `rules_go` module itself) is host compatible.
-    first_host_compatible_toolchain = None
-    host_detected_goos, host_detected_goarch = detect_host_platform(ctx)
+    host_compatible_candidates = []
     toolchains = []
 
     all_sdks_by_version = {}
@@ -259,14 +280,14 @@ def _go_sdk_impl(ctx):
                 gofips140 = wrap_tag.gofips140,
             )
             toolchains.append(struct(
+                host_shadowed = False,
                 goos = wrap_tag.goos,
                 goarch = wrap_tag.goarch,
                 sdk_repo = name,
                 sdk_type = "remote",
                 sdk_version = wrap_tag.version,
             ))
-            if (not wrap_tag.goos or wrap_tag.goos == host_detected_goos) and (not wrap_tag.goarch or wrap_tag.goarch == host_detected_goarch):
-                first_host_compatible_toolchain = first_host_compatible_toolchain or "@{}//:host_compatible_root_file".format(name)
+            host_compatible_candidates.append(("@{}//:host_compatible_root_file".format(name), wrap_tag.goos, wrap_tag.goarch))
 
         additional_download_tags = []
 
@@ -316,8 +337,8 @@ def _go_sdk_impl(ctx):
                 multi_version = multi_version_module[module.name],
                 tag_type = "download",
                 index = index,
-                goos = download_tag.goos or host_detected_goos,
-                goarch = download_tag.goarch or host_detected_goarch,
+                goos = download_tag.goos,
+                goarch = download_tag.goarch,
             )
 
             _download_sdk(
@@ -328,10 +349,10 @@ def _go_sdk_impl(ctx):
                 download_tag = download_tag,
             )
 
-            if (not download_tag.goos or download_tag.goos == host_detected_goos) and (not download_tag.goarch or download_tag.goarch == host_detected_goarch):
-                first_host_compatible_toolchain = first_host_compatible_toolchain or "@{}//:host_compatible_root_file".format(name)
+            host_compatible_candidates.append(("@{}//:host_compatible_root_file".format(name), download_tag.goos, download_tag.goarch))
 
             toolchains.append(struct(
+                host_shadowed = False,
                 goos = download_tag.goos,
                 goarch = download_tag.goarch,
                 sdk_repo = name,
@@ -340,13 +361,11 @@ def _go_sdk_impl(ctx):
             ))
 
             # Additionally register SDKs for all common execution platforms, but only if the user
-            # specified a version to prevent eager fetches.
+            # specified a version to prevent eager fetches. The host's own platform is included so
+            # that the result does not depend on the host; go_multiple_toolchains drops its
+            # toolchain on that host, where the host-compatible toolchain above covers it.
             if download_tag.version and not download_tag.goos and not download_tag.goarch:
                 for goos, goarch in _COMMON_EXEC_PLATFORMS:
-                    if goos == host_detected_goos and goarch == host_detected_goarch:
-                        # We already added the host-compatible toolchain above.
-                        continue
-
                     if download_tag.sdks and not "{}_{}".format(goos, goarch) in download_tag.sdks:
                         # The user supplied custom download links, but not for this tuple.
                         continue
@@ -369,6 +388,7 @@ def _go_sdk_impl(ctx):
                     )
 
                     toolchains.append(struct(
+                        host_shadowed = True,
                         goos = goos,
                         goarch = goarch,
                         sdk_repo = default_name,
@@ -397,15 +417,21 @@ def _go_sdk_impl(ctx):
             )
 
             toolchains.append(struct(
+                host_shadowed = False,
                 goos = "",
                 goarch = "",
                 sdk_repo = name,
                 sdk_type = "host",
                 sdk_version = host_tag.version,
             ))
-            first_host_compatible_toolchain = first_host_compatible_toolchain or "@{}//:host_compatible_root_file".format(name)
+            host_compatible_candidates.append(("@{}//:host_compatible_root_file".format(name), "", ""))
 
-    host_compatible_toolchain(name = "go_host_compatible_sdk_label", toolchain = first_host_compatible_toolchain)
+    host_compatible_toolchain(
+        name = "go_host_compatible_sdk_label",
+        toolchains = [label for label, _, _ in host_compatible_candidates],
+        geese = [goos for _, goos, _ in host_compatible_candidates],
+        goarchs = [goarch for _, _, goarch in host_compatible_candidates],
+    )
     if len(toolchains) > _MAX_NUM_TOOLCHAINS:
         fail("more than {} go_sdk tags are not supported".format(_MAX_NUM_TOOLCHAINS))
 
@@ -425,6 +451,7 @@ def _go_sdk_impl(ctx):
         sdk_repos = [toolchain.sdk_repo for toolchain in toolchains],
         sdk_types = [toolchain.sdk_type for toolchain in toolchains],
         sdk_versions = [toolchain.sdk_version for toolchain in toolchains],
+        host_shadowed = [index for index, toolchain in enumerate(toolchains) if toolchain.host_shadowed],
     )
 
     kwargs = {
@@ -508,8 +535,4 @@ go_sdk = module_extension(
         "wrap": _wrap_tag,
         "from_file": _from_file_tag,
     },
-    # The choice of a host-compatible SDK is expressed in repository rule attribute values and
-    # depends on host OS and architecture.
-    os_dependent = True,
-    arch_dependent = True,
 )
