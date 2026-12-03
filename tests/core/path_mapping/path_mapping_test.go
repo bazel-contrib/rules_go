@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -26,9 +27,12 @@ import (
 
 func TestMain(m *testing.M) {
 	bazel_testing.TestMain(m, bazel_testing.Args{
+		Nogo:         "@//:nogo",
+		NogoIncludes: []string{"@//:__pkg__"},
 		Main: `
 -- BUILD.bazel --
-load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library", "nogo")
+load(":generate.bzl", "generate")
 
 go_library(
     name = "hello_lib",
@@ -40,6 +44,89 @@ go_binary(
     name = "hello",
     embed = [":hello_lib"],
 )
+
+nogo(
+    name = "nogo",
+    visibility = ["//visibility:public"],
+    deps = ["//analyzer"],
+)
+
+generate(
+    name = "cgo_source",
+    out = "cgo/generated.go",
+    content = "package generated\nimport \"C\"\nfunc Generated() int { return int(C.int(42)) }\n",
+)
+
+generate(
+    name = "cgo_extra_source",
+    out = "cgo_extra/generated.go",
+    content = "package generated\nimport \"C\"\nfunc Extra() int { return int(C.int(24)) }\n",
+)
+
+go_library(
+    name = "cgo_dep",
+    srcs = [":cgo_source", ":cgo_extra_source"],
+    cgo = True,
+    importpath = "example.com/cgo",
+)
+
+-- generate.bzl --
+def _generate_impl(ctx):
+    ctx.actions.write(ctx.outputs.out, ctx.attr.content)
+    return [DefaultInfo(files = depset([ctx.outputs.out]))]
+
+generate = rule(
+    implementation = _generate_impl,
+    attrs = {"out": attr.output(mandatory = True), "content": attr.string()},
+)
+
+-- analyzer/BUILD.bazel --
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+go_library(
+    name = "analyzer",
+    srcs = ["analyzer.go"],
+    importpath = "example.com/analyzer",
+    visibility = ["//visibility:public"],
+    deps = ["@org_golang_x_tools//go/analysis"],
+)
+
+-- analyzer/analyzer.go --
+package analyzer
+
+import (
+    "fmt"
+    "go/ast"
+    "os"
+    "strings"
+
+    "golang.org/x/tools/go/analysis"
+)
+
+var Analyzer = &analysis.Analyzer{
+    Name: "mappedpositions",
+    Doc: "checks generated cgo source positions",
+    Run: run,
+}
+
+func run(pass *analysis.Pass) (any, error) {
+    for _, file := range pass.Files {
+        for _, decl := range file.Decls {
+            fn, ok := decl.(*ast.FuncDecl)
+            if !ok || (fn.Name.Name != "Generated" && fn.Name.Name != "Extra") { continue }
+            // For cgo this position comes from a generated //line directive,
+            // not directly from a path-mapped command-line argument.
+            pos := pass.Fset.Position(fn.Pos())
+            content, err := os.ReadFile(pos.Filename)
+            if err != nil {
+                return nil, fmt.Errorf("cannot read generated source at %s: %w", pos, err)
+            }
+            if !strings.Contains(string(content), "func " + fn.Name.Name + "(") {
+                return nil, fmt.Errorf("source at %s does not contain %s", pos, fn.Name.Name)
+            }
+        }
+    }
+    return nil, nil
+}
 
 -- hello.go --
 package hello
@@ -81,6 +168,22 @@ func TestSdkArgIsPathMapped(t *testing.T) {
 				assertMatchesConfigSegment(t, unstripped, "-goroot")
 			}
 		})
+	}
+}
+
+// TestNogoCgoSourcePositions checks that nogo can open each original source
+// named by relocated cgo output, even when two generated files share a basename.
+func TestNogoCgoSourcePositions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sandboxed execution is unavailable on Windows")
+	}
+	const target = "//:cgo_dep"
+	flags := []string{"--experimental_output_paths=strip", "--spawn_strategy=sandboxed"}
+	args := aqueryArgs(t, "RunNogo", target, flags...)
+	assertMatchesConfigSegment(t, args, "-src")
+	assertMatchesConfigSegment(t, args, "-ignore_src")
+	if err := bazel_testing.RunBazel(append([]string{"build", target}, flags...)...); err != nil {
+		t.Fatal(err)
 	}
 }
 
