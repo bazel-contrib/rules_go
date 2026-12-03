@@ -17,3 +17,8 @@ for the source import. Its facts must not replace the primary dependency's.
 
 The binary fixture confirms that main packages keep their source import
 paths in analysis, even though they link as ``main``.
+
+A custom archive rule inside the configured scope exports types for its
+checked consumer without running analyzers or producing facts.
+The type-export tool follows the custom rule's execution platform, even
+when a different worker would otherwise be preferred.

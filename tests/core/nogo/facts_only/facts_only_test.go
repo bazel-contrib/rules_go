@@ -46,7 +46,10 @@ nogo(
 
 go_library(
     name = "marker",
-    srcs = ["marker.go"],
+    srcs = ["marker.go"] + select({
+        ":first_worker": ["wrong_worker.go"],
+        "//conditions:default": [],
+    }),
     importpath = "markeranalyzer",
     deps = ["@org_golang_x_tools//go/analysis"],
     visibility = ["//visibility:public"],
@@ -61,6 +64,60 @@ go_library(
         "@org_golang_x_tools//go/analysis",
     ],
     visibility = ["//visibility:public"],
+)
+
+constraint_setting(name = "worker")
+constraint_value(name = "first", constraint_setting = ":worker")
+constraint_value(
+    name = "second",
+    constraint_setting = ":worker",
+    visibility = ["//use:__pkg__"],
+)
+
+platform(
+    name = "first_platform",
+    parents = ["@platforms//host:host"],
+    constraint_values = [":first"],
+)
+
+platform(
+    name = "second_platform",
+    parents = ["@platforms//host:host"],
+    constraint_values = [":second"],
+)
+
+config_setting(
+    name = "first_worker",
+    constraint_values = [":first"],
+)
+
+-- wrong_worker.go --
+package marker
+
+func init() { panic("nogo was built for the wrong worker") }
+
+-- archive.bzl --
+load("@io_bazel_rules_go//go:def.bzl", "go_context", "go_rule", "new_go_info")
+
+def _archive_impl(ctx):
+    go = go_context(ctx)
+    source = ctx.actions.declare_file(ctx.label.name + ".go")
+    ctx.actions.write(source, """
+package generated
+
+type Value int
+
+func MarkedLegacy() Value { return 1 }
+""")
+    info = new_go_info(go, ctx.attr, generated_srcs = [source])
+    return [info, go.archive(go, info)]
+
+generated_library = go_rule(
+    _archive_impl,
+    attrs = {
+        "importpath": attr.string(),
+        "_go_context_data": attr.label(default = "@io_bazel_rules_go//:go_context_data"),
+    },
 )
 
 -- marker.go --
@@ -230,6 +287,33 @@ type Exposed = dep.Widget
 
 -- use/BUILD.bazel --
 load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+load("//:archive.bzl", "generated_library")
+
+generated_library(
+    name = "generated",
+    importpath = "example.com/use/generated",
+)
+
+go_library(
+    name = "generated_consumer",
+    srcs = ["generated_consumer.go"],
+    importpath = "example.com/use/generated_consumer",
+    deps = [":generated"],
+)
+
+generated_library(
+    name = "generated_on_worker",
+    importpath = "example.com/use/generated",
+    exec_compatible_with = ["//:second"],
+)
+
+go_library(
+    name = "consumer_on_worker",
+    srcs = ["generated_consumer.go"],
+    importpath = "example.com/use/generated_consumer",
+    deps = [":generated_on_worker"],
+    exec_compatible_with = ["//:second"],
+)
 
 go_library(
     name = "use",
@@ -258,6 +342,13 @@ package use
 import "example.com/dep"
 
 func F() int { return dep.MarkedDoNotUse() }
+
+-- use/generated_consumer.go --
+package generated_consumer
+
+import "example.com/use/generated"
+
+var Value generated.Value = generated.MarkedLegacy()
 
 -- use/transitive/BUILD.bazel --
 load("@io_bazel_rules_go//go:def.bzl", "go_library")
@@ -353,6 +444,27 @@ func TestFactOnTransitiveMethod(t *testing.T) {
 // must not run marker on its own source.
 func TestNoNogoRelayOfAnalyzedTypes(t *testing.T) {
 	if err := bazel_testing.RunBazel("build", "//use/consumer"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A documented go_rule archive without a private nogo attribute still exports
+// types to a checked consumer. Its marked function must not produce facts
+// or findings, even when the generating rule is inside the analysis scope.
+func TestCustomArchiveExportsTypesWithoutAnalyzers(t *testing.T) {
+	if err := bazel_testing.RunBazel("build", "//use:generated_consumer"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With two eligible workers, the custom rule must use the executable built for
+// its own worker, not the one a shared dependency would select.
+func TestCustomArchiveUsesItsExecPlatform(t *testing.T) {
+	if err := bazel_testing.RunBazel(
+		"build",
+		"--extra_execution_platforms=//:first_platform,//:second_platform",
+		"//use:consumer_on_worker",
+	); err != nil {
 		t.Fatal(err)
 	}
 }
