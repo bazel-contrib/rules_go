@@ -145,9 +145,17 @@ by default. You could exclude the external repositories from ``nogo`` by using t
 not validated with ``nogo`` by default. See the Bzlmod_ guide for more information
 on how to configure the ``nogo`` scope in this case.
 
-You can prevent ``nogo`` from running for a particular target by adding ``"no-nogo"`` to
-``tags``. This can be useful for generated code, which is often large but not interesting
-for static analysis.
+You can prevent analyzers from running for a particular target by adding ``"no-nogo"``
+to ``tags``. This can be useful for generated code, which is often large but not
+interesting for static analysis. When needed by a checked dependent, ``nogo`` still
+type-checks the package and exports its types, without running analyzers or producing
+analysis facts. Type-checking errors can therefore fail a checked dependent's
+analysis even if the dependency uses ``"no-nogo"``. The same export-only
+behavior applies to ``go_tool_library`` targets and custom archive rules
+that use ``go_rule`` and ``go.archive`` without opting into analyzers.
+Custom producers that create a ``GoArchive`` directly must also provide an
+analysis export for checked dependents; a compiled archive alone is not
+sufficient.
 
 For packages with an explicit ``importmap``, analyzers see the canonical
 package path in ``Pass.Pkg.Path()``. Nogo uses the same path for package
@@ -194,8 +202,19 @@ that can run in parallel with the Go compiler. For cgo packages, it depends on g
 Go sources from the compilation action. This allows ``nogo`` to benefit from Bazel's
 incremental build and caching as well as the Remote Build Execution framework.
 
-Standard-library analysis types come from ``go list -export``. These exports
-omit PGO profiles; compilation still uses them.
+Each nogo action writes type information and analysis facts to a ``.vetx`` file for
+dependent nogo actions. The file is internal to nogo and is not interchangeable
+with a ``go vet`` export. Its type information uses the x/tools export-data format,
+independently of the compiler archives used to compile and link the program.
+
+Standard-library types come from ``go list -export``; nogo does not produce
+standard-library analyzer facts.
+Packages outside the configured analysis scope still export types and run
+fact-producing analyzers needed by checked dependents.
+
+Analysis keeps the target platform, build tags, and Go language version, but does
+not receive compiler SDK tools or a configured ``GOROOT``. Standard-library analysis
+exports omit PGO profiles; compilation still uses them.
 
 Pure-Go analysis supports Bazel path mapping. Analysis of cgo-generated
 sources does not, because the generated contents can contain paths from

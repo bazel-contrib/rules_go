@@ -108,6 +108,15 @@ def go_rule(implementation, attrs = {}, fragments = [], toolchains = [], **kwarg
     Returns:
         A rule that can call go_context.
     """
+    if "_go_context_data" in attrs and "_nogo" not in attrs:
+        # Resolve the analyzer on this rule's execution platform, even
+        # though the rule only uses it to export types.
+        attrs = attrs | {
+            "_nogo_for_type_exports": attr.label(
+                default = Label("@io_bazel_rules_nogo//:nogo"),
+                cfg = "exec",
+            ),
+        }
     return rule(
         implementation = implementation,
         attrs = attrs | CGO_ATTRS,
@@ -790,6 +799,11 @@ def go_context(
     else:
         deprecated_properties = {}
 
+    nogo = getattr(ctx.attr, "_nogo", None)
+    nogo_types_only = nogo == None
+    if nogo_types_only:
+        nogo = getattr(ctx.attr, "_nogo_for_type_exports", None)
+
     return struct(
         # Fields
         toolchain = toolchain,
@@ -805,7 +819,8 @@ def go_context(
         importpath_aliases = importpath_aliases,
         pathtype = pathtype,
         cgo_tools = cgo_tools,
-        nogo = ctx.attr._nogo[DefaultInfo].files_to_run if hasattr(ctx.attr, "_nogo") else None,
+        nogo = nogo[DefaultInfo].files_to_run if nogo else None,
+        nogo_types_only = nogo_types_only,
         coverdata = go_context_info.coverdata if go_context_info else None,
         coverage_enabled = ctx.configuration.coverage_enabled,
         coverage_instrumented = ctx.coverage_instrumented(),
