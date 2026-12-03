@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -21,7 +22,8 @@ func nogo(args []string) error {
 	fs := flag.NewFlagSet("GoNogo", flag.ExitOnError)
 	goenv := envFlags(fs)
 	var unfilteredSrcs, ignoreSrcs, recompileInternalDeps multiFlag
-	var deps, facts archiveMultiFlag
+	var deps archiveMultiFlag
+	factsByArchive := make(map[string]string)
 	var importPath, packagePath, nogoPath, packageListPath, goVersion string
 	var testFilter string
 	var outFactsPath, outPath string
@@ -30,7 +32,14 @@ func nogo(args []string) error {
 	fs.Var(&unfilteredSrcs, "src", ".go, .c, .cc, .m, .mm, .s, or .S file to be filtered and checked")
 	fs.Var(&ignoreSrcs, "ignore_src", ".go, .c, .cc, .m, .mm, .s, or .S file to be filtered and checked, but with its diagnostics ignored")
 	fs.Var(&deps, "arc", "Import path, package path, and file name of a direct dependency, separated by '='")
-	fs.Var(&facts, "facts", "Import path, package path, and file name of a direct dependency's nogo facts file, separated by '='")
+	fs.Func("facts", "A dependency's compiler export and nogo facts files, separated by '='", func(value string) error {
+		exportFile, factsFile, ok := strings.Cut(value, "=")
+		if !ok || exportFile == "" || factsFile == "" {
+			return fmt.Errorf("badly formed -facts flag: %q", value)
+		}
+		factsByArchive[abs(exportFile)] = abs(factsFile)
+		return nil
+	})
 	fs.BoolVar(&factsOnly, "facts_only", false, "If true, only nogo facts are emitted, no nogo checks are run")
 	fs.StringVar(&importPath, "importpath", "", "The import path of the package being compiled. Not passed to the compiler, but may be displayed in debug data.")
 	fs.StringVar(&packagePath, "p", "", "The package path (importmap) of the package being compiled")
@@ -51,6 +60,9 @@ func nogo(args []string) error {
 	}
 	if importPath == "" {
 		importPath = packagePath
+	}
+	if packagePath == "" {
+		packagePath = importPath
 	}
 
 	// Filter sources.
@@ -81,9 +93,25 @@ func nogo(args []string) error {
 	defer cleanup()
 
 	compilingWithCgo := os.Getenv("CGO_ENABLED") == "1" && haveCgo
-	importcfgPath, _, err := checkImportsAndBuildCfg(goenv, importPath, srcs, deps, packageListPath, recompileInternalDeps, compilingWithCgo, coverMode, workDir)
+	importcfgPath, imports, err := checkImportsAndBuildCfg(goenv, importPath, srcs, deps, packageListPath, recompileInternalDeps, compilingWithCgo, coverMode, workDir)
 	if err != nil {
 		return err
+	}
+
+	// Match buildImportcfgFileForCompile: iterate in source import order and
+	// select the last producer if multiple imports have the same canonical path.
+	var paths []string
+	for path := range imports {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	selectedFacts := make(map[string]string)
+	for _, path := range paths {
+		if arc := imports[path]; arc != nil {
+			selectedFacts[arc.packagePath] = factsByArchive[arc.file]
+		} else {
+			delete(selectedFacts, path)
+		}
 	}
 
 	var otherFiles []string
@@ -92,10 +120,10 @@ func nogo(args []string) error {
 			otherFiles = append(otherFiles, file.filename)
 		}
 	}
-	return runNogo(workDir, nogoPath, goSrcs, otherFiles, ignoreSrcs, facts, factsOnly, importPath, importcfgPath, goVersion, outFactsPath, outPath)
+	return runNogo(workDir, nogoPath, goSrcs, otherFiles, ignoreSrcs, selectedFacts, factsOnly, packagePath, importcfgPath, goVersion, outFactsPath, outPath)
 }
 
-func runNogo(workDir string, nogoPath string, srcs, otherFiles, ignores []string, facts []archive, factsOnly bool, packagePath, importcfgPath, goVersion, outFactsPath, outDirPath string) error {
+func runNogo(workDir string, nogoPath string, srcs, otherFiles, ignores []string, facts map[string]string, factsOnly bool, packagePath, importcfgPath, goVersion, outFactsPath, outDirPath string) error {
 	if len(srcs) == 0 {
 		// emit_compilepkg expects a nogo facts file, even if it's empty.
 		err := os.WriteFile(outFactsPath, nil, 0o666)
@@ -112,8 +140,15 @@ func runNogo(workDir string, nogoPath string, srcs, otherFiles, ignores []string
 	if goVersion != "" {
 		args = append(args, "-go_version", goVersion)
 	}
-	for _, fact := range facts {
-		args = append(args, "-fact", fmt.Sprintf("%s=%s", fact.importPath, fact.file))
+	var factArgs []string
+	for path, file := range facts {
+		if file != "" {
+			factArgs = append(factArgs, path+"="+file)
+		}
+	}
+	sort.Strings(factArgs)
+	for _, fact := range factArgs {
+		args = append(args, "-fact", fact)
 	}
 	if factsOnly {
 		args = append(args, "-facts_only")

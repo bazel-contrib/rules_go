@@ -153,7 +153,9 @@ def emit_archive(go, source = None, _recompile_suffix = "", recompile_internal_d
         source = source,
         output_suffix = pre_ext,
         importpath = importpath,
-        importmap = importmap,
+        # Main packages aren't imported by other packages. Keep their source
+        # import path visible to analyzers rather than the linker's "main".
+        importmap = "" if source.is_main else importmap,
         cgo_go_srcs = cgo_out_dir,
         recompile_internal_deps = None if cgo_out_dir else recompile_internal_deps,
     )

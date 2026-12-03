@@ -73,6 +73,7 @@ go_library(
 package marker
 
 import (
+	"fmt"
 	"go/ast"
 	"go/types"
 	"reflect"
@@ -98,6 +99,9 @@ var Analyzer = &analysis.Analyzer{
 }
 
 func run(pass *analysis.Pass) (interface{}, error) {
+	if pass.Pkg.Name() == "main" && pass.Pkg.Path() != "example.com/use/binary" {
+		return nil, fmt.Errorf("binary package path = %q; want its source import path", pass.Pkg.Path())
+	}
 	pass.ExportPackageFact(&PackageMarker{})
 	for _, f := range pass.Files {
 		for _, decl := range f.Decls {
@@ -175,6 +179,16 @@ go_library(
     name = "dep",
     srcs = ["dep.go"],
     importpath = "example.com/dep",
+    importmap = "canonical.example/dep",
+    visibility = ["//visibility:public"],
+)
+
+go_library(
+    name = "unused_alias",
+    srcs = ["unused_alias.go"],
+    importpath = "example.com/unused",
+    importpath_aliases = ["example.com/dep"],
+    importmap = "canonical.example/dep",
     visibility = ["//visibility:public"],
 )
 
@@ -190,6 +204,11 @@ func (Widget) MarkedMethod() int { return 2 }
 func helper() int { return MarkedDoNotUse() }
 
 var _ = helper
+
+-- dep/unused_alias.go --
+package dep
+
+func Unrelated() {}
 
 -- middle/BUILD.bazel --
 load("@io_bazel_rules_go//go:def.bzl", "go_library")
@@ -210,14 +229,28 @@ import "example.com/dep"
 type Exposed = dep.Widget
 
 -- use/BUILD.bazel --
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
 
 go_library(
     name = "use",
     srcs = ["use.go"],
     importpath = "example.com/use",
-    deps = ["//dep"],
+    deps = [
+        "//dep",
+        "//dep:unused_alias",
+    ],
 )
+
+go_binary(
+    name = "checked_binary",
+    srcs = ["main.go"],
+    importpath = "example.com/use/binary",
+)
+
+-- use/main.go --
+package main
+
+func main() {}
 
 -- use/use.go --
 package use
@@ -327,7 +360,8 @@ func TestNoNogoRelayOfAnalyzedTypes(t *testing.T) {
 // TestFactsFromUncheckedDependency builds a package inside the nogo
 // includes that calls a marked function declared in a package outside
 // them. The dependency is compiled with -facts_only, and the fact it
-// exports must still reach the dependent's check.
+// exports must reach the dependent's check instead of the facts from
+// an unused archive with the same canonical path and an import alias.
 func TestFactsFromUncheckedDependency(t *testing.T) {
 	err := bazel_testing.RunBazel("build", "//use")
 	if err == nil {
@@ -338,6 +372,12 @@ func TestFactsFromUncheckedDependency(t *testing.T) {
 	}
 	if leaked := "declaration of marked function"; strings.Contains(err.Error(), leaked) {
 		t.Fatalf("diagnostics from the dependency's facts-only compile leaked into the dependent's validation:\n%s", err)
+	}
+}
+
+func TestAnalyzedBinaryKeepsImportPath(t *testing.T) {
+	if err := bazel_testing.RunBazel("build", "//use:checked_binary"); err != nil {
+		t.Fatal(err)
 	}
 }
 

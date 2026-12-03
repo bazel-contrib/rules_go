@@ -149,6 +149,10 @@ You can prevent ``nogo`` from running for a particular target by adding ``"no-no
 ``tags``. This can be useful for generated code, which is often large but not interesting
 for static analysis.
 
+For packages with an explicit ``importmap``, analyzers see the canonical
+package path in ``Pass.Pkg.Path()``. Nogo uses the same path for package
+and object facts.
+
 Fixes
 --------------------------------
 
