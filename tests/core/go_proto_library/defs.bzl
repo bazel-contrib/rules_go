@@ -7,6 +7,7 @@ def get_os():
         if c.startswith("@platforms//os:"):
             return {
                 "linux": "linux",
+                "macos": "darwin",
                 "osx": "darwin",
                 "windows": "windows",
             }[c.split(":")[-1]]
