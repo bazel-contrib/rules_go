@@ -118,23 +118,17 @@ func stdlibPackageID(importPath string) string {
 	return rulesGoStdlibPrefix + importPath
 }
 
-// outputBasePath replace the cloneBase with output base label
-func outputBasePath(cloneBase, p string) string {
-	dir, _ := filepath.Rel(cloneBase, p)
-	return filepath.Join("__BAZEL_OUTPUT_BASE__", dir)
-}
-
-// absoluteSourcesPaths replace cloneBase of the absolution
-// paths with the label for all source files in a package
-func absoluteSourcesPaths(cloneBase, pkgDir string, srcs []string, pathReplaceFn func(p string) string) []string {
+// absoluteSourcesPaths maps package files back to the SDK or module cache.
+func absoluteSourcesPaths(goRoot, sdk, pkgDir string, srcs []string, pathReplaceFn func(p string) string) []string {
 	ret := make([]string, 0, len(srcs))
 
 	// The sources of a GOFIPS140 snapshot are in the module cache, not in the
-	// GOROOT under cloneBase.
+	// projected GOROOT.
 	if replaced := pathReplaceFn(pkgDir); replaced != pkgDir {
 		pkgDir = replaced
 	} else {
-		pkgDir = outputBasePath(cloneBase, pkgDir)
+		rel, _ := filepath.Rel(goRoot, pkgDir)
+		pkgDir = filepath.Join("__BAZEL_OUTPUT_BASE__", sdk, rel)
 	}
 	for _, src := range srcs {
 		absPath := src
@@ -165,9 +159,9 @@ func filterGoFiles(srcs []string, pathReplaceFn func(p string) string) []string 
 	return ret
 }
 
-func flatPackageForStd(cloneBase string, pkg *goListPackage, pathReplaceFn func(p string) string) *flatPackage {
-	goFiles := absoluteSourcesPaths(cloneBase, pkg.Dir, pkg.GoFiles, pathReplaceFn)
-	compiledGoFiles := absoluteSourcesPaths(cloneBase, pkg.Dir, pkg.CompiledGoFiles, pathReplaceFn)
+func flatPackageForStd(goRoot, sdk string, pkg *goListPackage, pathReplaceFn func(p string) string) *flatPackage {
+	goFiles := absoluteSourcesPaths(goRoot, sdk, pkg.Dir, pkg.GoFiles, pathReplaceFn)
+	compiledGoFiles := absoluteSourcesPaths(goRoot, sdk, pkg.Dir, pkg.CompiledGoFiles, pathReplaceFn)
 
 	newPkg := &flatPackage{
 		ID:              stdlibPackageID(pkg.ImportPath),
@@ -208,6 +202,8 @@ func stdliblist(args []string) error {
 	// process the args
 	flags := flag.NewFlagSet("stdliblist", flag.ExitOnError)
 	goenv := envFlags(flags)
+	var srcs multiFlag
+	flags.Var(&srcs, "src", "Go SDK source file")
 	out := flags.String("out", "", "Path to output go list json")
 	cachePath := flags.String("cache", "", "Path to use for GOCACHE")
 	export := flags.Bool("export", false, "Should -export be passed to go list")
@@ -230,23 +226,17 @@ func stdliblist(args []string) error {
 	// If we run "go list" with that GOROOT, this action will fail because those
 	// go:embed directives will refuse to include the symlinks in the sandbox.
 	//
-	// To work around this, cloneGoRoot creates a copy of a subset of external/go_sdk
-	// that is sufficient to call "go list" into a new cloneBase directory, e.g.
-	// "go list" needs to call "compile", which needs "pkg/tool".
-	// We also need to retain the same relative path to the root directory, e.g.
-	// "$OUTPUT_BASE/external/go_sdk" becomes
-	// {cloneBase}/external/go_sdk", which will be set at GOROOT later. This ensures
-	// that file paths in the generated JSON are still valid.
-	//
-	// Here we replicate goRoot(absolute path of goenv.sdk) to newGoRoot.
+	// Project the declared SDK into a private GOROOT. The SDK argument may
+	// start with ../ in a sibling repository layout. Use it only when mapping
+	// files back to their original paths in the package JSON.
 	cloneBase, cleanup, err := goenv.workDir()
 	if err != nil {
 		return err
 	}
 	defer func() { cleanup() }()
 
-	newGoRoot := filepath.Join(cloneBase, goenv.sdk)
-	if err := replicate(abs(goenv.sdk), abs(newGoRoot), replicatePaths(append([]string{"src", "pkg/tool", "pkg/include"}, fipsGorootPaths()...)...)); err != nil {
+	newGoRoot := filepath.Join(cloneBase, "goroot")
+	if err := replicateSDK(abs(goenv.sdk), abs(newGoRoot), srcs); err != nil {
 		return err
 	}
 
@@ -316,7 +306,7 @@ func stdliblist(args []string) error {
 		if err := decoder.Decode(&pkg); err != nil {
 			return err
 		}
-		if err := encoder.Encode(flatPackageForStd(cloneBase, pkg, pathReplaceFn)); err != nil {
+		if err := encoder.Encode(flatPackageForStd(newGoRoot, goenv.sdk, pkg, pathReplaceFn)); err != nil {
 			return err
 		}
 	}

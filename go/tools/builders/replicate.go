@@ -20,6 +20,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type replicateMode int
@@ -42,6 +43,38 @@ func replicatePaths(paths ...string) replicateOption {
 	return func(config *replicateConfig) {
 		config.paths = append(config.paths, paths...)
 	}
+}
+
+// replicateSDK copies only declared sources: the physical SDK may contain files
+// that aren't inputs to the action when the builder runs outside a sandbox.
+func replicateSDK(root, dst string, srcs []string) error {
+	if err := replicate(root, dst, replicatePaths("pkg/tool", "pkg/include")); err != nil {
+		return err
+	}
+	for _, dir := range []string{"src", "lib/fips140"} {
+		if err := os.RemoveAll(filepath.Join(dst, dir)); err != nil {
+			return err
+		}
+	}
+	snapshot := fipsSnapshot()
+	for _, src := range srcs {
+		rel, err := filepath.Rel(root, abs(src))
+		if err != nil {
+			return err
+		}
+		name := filepath.ToSlash(rel)
+		if strings.HasPrefix(name, "lib/fips140/") {
+			if !snapshot {
+				continue
+			}
+		} else if !strings.HasPrefix(name, "src/") {
+			return fmt.Errorf("unexpected SDK source %q under %q", src, root)
+		}
+		if err := replicateFile(src, filepath.Join(dst, rel), &replicateConfig{}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // replicatePrepare is the common preparation steps for a replication entry
