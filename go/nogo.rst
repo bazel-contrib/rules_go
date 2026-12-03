@@ -197,6 +197,10 @@ incremental build and caching as well as the Remote Build Execution framework.
 Standard-library analysis types come from ``go list -export``. These exports
 omit PGO profiles; compilation still uses them.
 
+Pure-Go analysis supports Bazel path mapping. Analysis of cgo-generated
+sources does not, because the generated contents can contain paths from
+the unmapped compilation action.
+
 There are examples of how to re-use the analyzers from `golangci-lint`_ and `staticcheck`_ in
 `nogo`_ here: `sluongng/nogo-analyzer`_.
 
