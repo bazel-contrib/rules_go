@@ -28,11 +28,8 @@ def _facts(v):
     facts_file = v.data.facts_file
     if not facts_file:
         return None
-    importpaths = [v.data.importpath]
-    importpaths.extend(v.data.importpath_aliases)
-    return "{}={}={}".format(
-        ":".join(importpaths),
-        v.data.importmap,
+    return "{}={}".format(
+        v.data.export_file.path if v.data.export_file else v.data.file.path,
         facts_file.path,
     )
 
