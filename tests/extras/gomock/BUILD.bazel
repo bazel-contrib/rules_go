@@ -1,0 +1,43 @@
+load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
+
+_GENERATOR_TARGETS = [
+    "//tests/extras/gomock/reflective:mocks",
+    "//tests/extras/gomock/reflective:mocks_gomock_prog",
+    "//tests/extras/gomock/source:client_mocks",
+    "//tests/extras/gomock/source_with_importpath:mocks",
+]
+
+_COMPILING_TARGETS = [
+    "//tests/extras/gomock/reflective:client",
+    "//tests/extras/gomock/reflective:mocks_gomock_prog_bin",
+]
+
+_NOGO = "@io_bazel_rules_nogo//:nogo"
+
+_CHECKED_TARGETS = _GENERATOR_TARGETS + _COMPILING_TARGETS
+
+# Only direct dependencies count: the reflection binary and the mockgen tool
+# compile Go code and can legitimately bring in nogo transitively.
+genquery(
+    name = "direct_nogo_dependers",
+    expression = "let checked = set({}) in rdeps($checked, {}, 1) intersect $checked".format(
+        " ".join(_CHECKED_TARGETS),
+        _NOGO,
+    ),
+    scope = _CHECKED_TARGETS + [_NOGO],
+)
+
+# Use the same query output format for the expected labels so that both files
+# have the same line endings on every Bazel version and OS.
+genquery(
+    name = "expected_direct_nogo_dependers",
+    expression = "set({})".format(" ".join(_COMPILING_TARGETS)),
+    scope = _COMPILING_TARGETS,
+)
+
+diff_test(
+    name = "only_compilation_depends_on_nogo_test",
+    size = "small",
+    file1 = ":expected_direct_nogo_dependers",
+    file2 = ":direct_nogo_dependers",
+)
