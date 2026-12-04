@@ -35,12 +35,15 @@ package main
 
 
 import (
+	"log"
+	"os"
 {{- if .NeedRegexp }}
 	"regexp"
 {{- end}}
 {{- range $import := .Imports}}
 	{{$import.Name}} "{{$import.Path}}"
 {{- end}}
+	"github.com/bazelbuild/rules_go/go/tools/builders/nogo"
 	"golang.org/x/tools/go/analysis"
 )
 
@@ -51,18 +54,18 @@ var analyzers = []*analysis.Analyzer{
 }
 
 // configs maps analysis names to configurations.
-var configs = map[string]config{
+var configs = map[string]nogo.Config{
 {{- range $name, $config := .Configs}}
-	{{printf "%q" $name}}: config{
+	{{printf "%q" $name}}: {
 		{{- if $config.AnalyzerFlags }}
-		analyzerFlags: map[string]string {
+		AnalyzerFlags: map[string]string {
 			{{- range $flagKey, $flagValue := $config.AnalyzerFlags}}
 			{{printf "%q: %q" $flagKey $flagValue}},
 			{{- end}}
 		},
 		{{- end -}}
 		{{- if $config.OnlyFiles}}
-		onlyFiles: []*regexp.Regexp{
+		OnlyFiles: []*regexp.Regexp{
 			{{- range $path, $comment := $config.OnlyFiles}}
 			{{- if $comment}}
 			// {{$comment}}
@@ -72,7 +75,7 @@ var configs = map[string]config{
 		},
 		{{- end -}}
 		{{- if $config.ExcludeFiles}}
-		excludeFiles: []*regexp.Regexp{
+		ExcludeFiles: []*regexp.Regexp{
 			{{- range $path, $comment := $config.ExcludeFiles}}
 			{{- if $comment}}
 			// {{$comment}}
@@ -85,7 +88,25 @@ var configs = map[string]config{
 {{- end}}
 }
 
-const debugMode = {{ .Debug }}
+func init() {
+	if err := analysis.Validate(analyzers); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func main() {
+	log.SetFlags(0) // no timestamp
+	log.SetPrefix("nogo: ")
+	args, _, err := expandParamsFiles(os.Args[1:])
+	if err != nil {
+		log.Printf("error reading paramfiles: %v", err)
+		os.Exit(nogoError)
+	}
+	if err, exitCode := nogo.Run(args, analyzers, configs, {{ .Debug }}); err != nil {
+		log.Print(err)
+		os.Exit(exitCode)
+	}
+}
 `
 
 func genNogoMain(args []string) error {

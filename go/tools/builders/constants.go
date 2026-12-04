@@ -12,10 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// This file contains constants used by nogo binaries.
-// Note that this file is shared between the nogo binary and the builder.
-// Sharing it as a library isn't possible as libraries depend on nogo, creating
-// a circular dependency.
+// Keep the nogo exit codes and patch basename in sync with nogo/run.go.
+// The bootstrap builder cannot import the runtime package: it is built before
+// its dependencies.
 package main
 
 const (
