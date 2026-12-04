@@ -72,7 +72,7 @@ func Hello() string { return "hello" }
 
 // A panic exits with status 2, which must not be mistaken for a nogo run with
 // findings. The crash must fail the build with its output instead of only as a
-// missing .facts output.
+// missing analysis export.
 func TestCrashIsReported(t *testing.T) {
 	err := bazel_testing.RunBazel("build", "//:hello")
 	if err == nil {

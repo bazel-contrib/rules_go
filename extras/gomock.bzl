@@ -24,7 +24,7 @@
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("//go/private:common.bzl", "GO_TOOLCHAIN", "GO_TOOLCHAIN_LABEL")
-load("//go/private:context.bzl", "go_context", "go_rule")
+load("//go/private:context.bzl", "go_rule")
 load("//go/private:providers.bzl", "GoInfo")
 load("//go/private/rules:wrappers.bzl", go_binary = "go_binary_macro")
 
@@ -32,10 +32,7 @@ _MOCKGEN_TOOL = Label("//extras/gomock:mockgen")
 _MOCKGEN_MODEL_LIB = Label("//extras/gomock:mockgen_model")
 
 def _gomock_source_impl(ctx):
-    go = go_context(
-        ctx,
-        maybe_needs_cc_toolchain = False,
-    )
+    sdk = ctx.toolchains[GO_TOOLCHAIN].sdk
 
     # In Source mode, it's not necessary to pass through a library, as the only thing we use it for is setting up
     # the relative file locations. Forcing users to pass a library makes it difficult in the case where a mock should
@@ -77,8 +74,6 @@ def _gomock_source_impl(ctx):
             aux_files.append("{0}={1}".format(pkg, aux.path))
             needed_files.append(aux)
         args += ["-aux_files", ",".join(aux_files)]
-
-    sdk = go.sdk
 
     inputs_direct = needed_files + [source]
     inputs_transitive = [sdk.tools, sdk.headers, sdk.srcs]
@@ -169,9 +164,6 @@ _gomock_source = go_rule(
         "mockgen_args": attr.string_list(
             doc = "Additional arguments to pass to the mockgen tool",
             mandatory = False,
-        ),
-        "_go_context_data": attr.label(
-            default = "//:go_context_data",
         ),
     },
 )
@@ -307,18 +299,12 @@ _gomock_prog_gen = rule(
             cfg = "exec",
             mandatory = False,
         ),
-        "_go_context_data": attr.label(
-            default = "//:go_context_data",
-        ),
     },
     toolchains = [GO_TOOLCHAIN],
 )
 
 def _gomock_prog_exec_impl(ctx):
-    go = go_context(
-        ctx,
-        maybe_needs_cc_toolchain = False,
-    )
+    sdk = ctx.toolchains[GO_TOOLCHAIN].sdk
 
     args = ["-exec_only", ctx.file.prog_bin.path]
     args, needed_files = _handle_shared_args(ctx, args)
@@ -330,17 +316,17 @@ def _gomock_prog_exec_impl(ctx):
 
     ctx.actions.run_shell(
         outputs = [ctx.outputs.out],
-        inputs = needed_files + [ctx.file.prog_bin, go.sdk.go],
+        inputs = needed_files + [ctx.file.prog_bin, sdk.go],
         tools = [
             ctx.file.mockgen_tool,
-            go.sdk.go,
+            sdk.go,
         ],
         toolchain = GO_TOOLCHAIN_LABEL,
         command = """
             export GOROOT=$(pwd)/{goroot} &&
             export PATH=$GOROOT/bin:$PATH &&
             {cmd} {args} > {out}""".format(
-            goroot = go.sdk.root_file.dirname,
+            goroot = sdk.root_file.dirname,
             cmd = "$(pwd)/" + ctx.file.mockgen_tool.path,
             args = " ".join(args),
             out = ctx.outputs.out.path,
@@ -406,9 +392,6 @@ _gomock_prog_exec = go_rule(
             doc = "Additional arguments to pass to the mockgen tool",
             mandatory = False,
             default = [],
-        ),
-        "_go_context_data": attr.label(
-            default = "//:go_context_data",
         ),
     },
 )
