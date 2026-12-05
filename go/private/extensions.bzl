@@ -131,6 +131,12 @@ _wrap_tag = tag_class(
     },
 )
 
+_legacy_sdk_registration_tag = tag_class(
+    doc = """Register SDKs as rules_go did before this tag was added. Only honored in the root module.
+
+By default, `go_sdk` ignores the `download`, `from_file` and `wrap` tags of modules other than the root module and rules_go, doesn't register rules_go's default SDKs if the root module registers any SDK, and registers the SDKs of a module in the order in which their tags appear. With this tag, the SDKs of all modules and rules_go's default SDKs are registered, and the SDKs of a module are registered by tag class, in the order `wrap`, `from_file`, `download` and `host`.""",
+)
+
 _from_file_tag = tag_class(
     doc = """Use a specific Go SDK version described by a `go.mod` or `go.work` file.  Optionally supply GOOS, GOARCH, and download from a customisable URL, and apply local patches or set experiments.""",
     attrs = _COMMON_TAG_ATTRS | {
@@ -202,10 +208,6 @@ def _go_sdk_impl(ctx):
         else:
             multi_version_module[module.name] = False
 
-    # We remember the first host compatible toolchain declared by the download, host, and from_file tags.
-    # The order follows bazel's iteration over modules (the toolchains declared by the root module are considered first).
-    # We know that at least `go_default_sdk` (which is declared by the `rules_go` module itself) is host compatible.
-    first_host_compatible_toolchain = None
     host_detected_goos, host_detected_goarch = detect_host_platform(ctx)
     toolchains = []
 
@@ -240,9 +242,19 @@ def _go_sdk_impl(ctx):
         used_sdks_by_version[version] = sdks
         return sdks
 
+    legacy_sdk_registration = any([
+        module.is_root and module.tags.legacy_sdk_registration
+        for module in ctx.modules
+    ])
+
     for module in ctx.modules:
-        # Apply wrapped toolchains first to override specific platforms from the
-        # default toolchain or any downloads.
+        # Only the root module and rules_go, which provides the default SDKs, get to register SDKs.
+        # This matches the toolchain registration rules proposed in
+        # https://github.com/bazelbuild/bazel/discussions/32428 and keeps SDKs that dependencies
+        # request from adding toolchains that every configuration has to analyze.
+        if not legacy_sdk_registration and not module.is_root and module.name != "rules_go":
+            continue
+
         for index, wrap_tag in enumerate(module.tags.wrap):
             name = _default_go_sdk_name(
                 module = module,
@@ -259,14 +271,14 @@ def _go_sdk_impl(ctx):
                 gofips140 = wrap_tag.gofips140,
             )
             toolchains.append(struct(
+                root = module.is_root,
                 goos = wrap_tag.goos,
                 goarch = wrap_tag.goarch,
                 sdk_repo = name,
                 sdk_type = "remote",
                 sdk_version = wrap_tag.version,
+                sort_key = _tag_sort_key(ctx, wrap_tag),
             ))
-            if (not wrap_tag.goos or wrap_tag.goos == host_detected_goos) and (not wrap_tag.goarch or wrap_tag.goarch == host_detected_goarch):
-                first_host_compatible_toolchain = first_host_compatible_toolchain or "@{}//:host_compatible_root_file".format(name)
 
         additional_download_tags = []
 
@@ -288,15 +300,13 @@ def _go_sdk_impl(ctx):
                 if key not in ["go_mod", "go_work"]
             }
             download_tag["version"] = version
-            additional_download_tags.append(struct(**download_tag))
+            additional_download_tags.append((_tag_sort_key(ctx, from_file_tag), struct(**download_tag)))
 
-        # We handle the `additional_download_tags` first so that `from_file` takes precedence
-        # over extra SDKs specified with `download`. That way the `from_file` toolchains are registered
-        # with higher precedence and become default, while `download`'ed toolchains can still be
-        # requested explicitly.
-        # TODO(zbarsky/fmeum): This is still not the ideal ordering. We should respect the order that tags are
-        # specified in, but Bzlmod currently doesn't provide this information across tag classes.
-        for index, download_tag in enumerate(additional_download_tags + module.tags.download):
+        download_tags = additional_download_tags + [
+            (_tag_sort_key(ctx, download_tag), download_tag)
+            for download_tag in module.tags.download
+        ]
+        for index, (sort_key, download_tag) in enumerate(download_tags):
             # SDKs without an explicit version are fetched even when not selected by toolchain
             # resolution. This is acceptable if brought in by the root module, but transitive
             # dependencies should not slow down the build in this way.
@@ -328,15 +338,14 @@ def _go_sdk_impl(ctx):
                 download_tag = download_tag,
             )
 
-            if (not download_tag.goos or download_tag.goos == host_detected_goos) and (not download_tag.goarch or download_tag.goarch == host_detected_goarch):
-                first_host_compatible_toolchain = first_host_compatible_toolchain or "@{}//:host_compatible_root_file".format(name)
-
             toolchains.append(struct(
+                root = module.is_root,
                 goos = download_tag.goos,
                 goarch = download_tag.goarch,
                 sdk_repo = name,
                 sdk_type = "remote",
                 sdk_version = download_tag.version,
+                sort_key = sort_key,
             ))
 
             # Additionally register SDKs for all common execution platforms, but only if the user
@@ -369,11 +378,13 @@ def _go_sdk_impl(ctx):
                     )
 
                     toolchains.append(struct(
+                        root = module.is_root,
                         goos = goos,
                         goarch = goarch,
                         sdk_repo = default_name,
                         sdk_type = "remote",
                         sdk_version = download_tag.version,
+                        sort_key = sort_key,
                     ))
 
         for index, host_tag in enumerate(module.tags.host):
@@ -397,15 +408,33 @@ def _go_sdk_impl(ctx):
             )
 
             toolchains.append(struct(
+                root = module.is_root,
                 goos = "",
                 goarch = "",
                 sdk_repo = name,
                 sdk_type = "host",
                 sdk_version = host_tag.version,
+                sort_key = _tag_sort_key(ctx, host_tag),
             ))
-            first_host_compatible_toolchain = first_host_compatible_toolchain or "@{}//:host_compatible_root_file".format(name)
 
+    # SDKs are registered in the order in which their tags appear in the MODULE.bazel files. With
+    # the legacy_sdk_registration tag or before Bazel 9.2.0, which added tag_sort_key, the SDKs of a
+    # module are registered by tag class instead, in the order wrap, from_file, download and host.
+    if hasattr(ctx, "tag_sort_key") and not legacy_sdk_registration:
+        # sorted is stable, so the toolchains of a single download tag keep their order.
+        toolchains = sorted(toolchains, key = lambda toolchain: toolchain.sort_key)
+
+    # go_default_sdk, which rules_go registers, is always host compatible.
+    first_host_compatible_toolchain = None
+    for toolchain in toolchains:
+        if (not toolchain.goos or toolchain.goos == host_detected_goos) and (not toolchain.goarch or toolchain.goarch == host_detected_goarch):
+            first_host_compatible_toolchain = "@{}//:host_compatible_root_file".format(toolchain.sdk_repo)
+            break
     host_compatible_toolchain(name = "go_host_compatible_sdk_label", toolchain = first_host_compatible_toolchain)
+    if not legacy_sdk_registration and any([toolchain.root for toolchain in toolchains]):
+        # The SDKs of the root module replace rules_go's default SDKs. The repositories of the
+        # default SDKs are still created as they may be referenced by name, e.g. @go_default_sdk.
+        toolchains = [toolchain for toolchain in toolchains if toolchain.root]
     if len(toolchains) > _MAX_NUM_TOOLCHAINS:
         fail("more than {} go_sdk tags are not supported".format(_MAX_NUM_TOOLCHAINS))
 
@@ -445,6 +474,11 @@ def _check_nogo_scope(scope, nogo_tag):
             "go_sdk.nogo: all entries in includes and excludes must end with ':__pkg__' or ':__subpackages__', got '{}' in".format(scope.name),
             nogo_tag,
         )
+
+def _tag_sort_key(ctx, tag):
+    if hasattr(ctx, "tag_sort_key"):
+        return ctx.tag_sort_key(tag)
+    return None
 
 def _default_go_sdk_name(*, module, multi_version, tag_type, index, goos = None, goarch = None):
     # Keep the version and name of the root module out of the repository name if possible to
@@ -507,6 +541,7 @@ go_sdk = module_extension(
         "nogo": _nogo_tag,
         "wrap": _wrap_tag,
         "from_file": _from_file_tag,
+        "legacy_sdk_registration": _legacy_sdk_registration_tag,
     },
     # The choice of a host-compatible SDK is expressed in repository rule attribute values and
     # depends on host OS and architecture.
