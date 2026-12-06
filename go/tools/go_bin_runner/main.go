@@ -44,12 +44,6 @@ func main() {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	// Force usage of the Bazel-configured Go SDK.
-	err := os.Setenv("GOTOOLCHAIN", "local")
-	if err != nil {
-		return err
-	}
-
 	goBin, err := runfiles.Rlocation(GoBinRlocationPath)
 	if err != nil {
 		return err
@@ -155,15 +149,14 @@ func markRequiresAsDirect(goBin string, getArgs []string, stderr io.Writer) erro
 	}
 
 	// Run 'go mod edit -json' to get the list of requires.
-	cmd := exec.Command(goBin, "mod", "edit", "-json")
-	cmd.Dir = bazelEnv.workingDir
+	cmd := workspaceCommand([]string{goBin, "mod", "edit", "-json"}, nil)
 	out, err := cmd.Output()
 	if err != nil {
 		return err
 	}
 
 	var modJson struct {
-		Require []struct{
+		Require []struct {
 			Path     string
 			Version  string
 			Indirect bool
@@ -194,8 +187,7 @@ func markRequiresAsDirect(goBin string, getArgs []string, stderr io.Writer) erro
 
 	if len(editArgs) > 0 {
 		_, _ = fmt.Fprintln(stderr, "rules_go: Marking requested modules as direct dependencies...")
-		cmd = exec.Command(goBin, append([]string{"mod", "edit"}, editArgs...)...)
-		cmd.Dir = bazelEnv.workingDir
+		cmd = workspaceCommand(append([]string{goBin, "mod", "edit"}, editArgs...), nil)
 		if err = cmd.Run(); err != nil {
 			return err
 		}
@@ -241,13 +233,24 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func runProcess(args, env []string, stdin io.Reader, stdout, stderr io.Writer) error {
+func workspaceCommand(args, env []string) *exec.Cmd {
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = bazelEnv.workingDir
+	if env == nil {
+		env = cmd.Environ()
+	} else {
+		env = env[:len(env):len(env)]
+	}
+	// Use the Bazel-configured Go SDK for the command and its follow-ups.
+	cmd.Env = append(env, "GOTOOLCHAIN=local")
+	return cmd
+}
+
+func runProcess(args, env []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	cmd := workspaceCommand(args, env)
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	cmd.Env = env
 	err := cmd.Run()
 	if exitErr, ok := err.(*exec.ExitError); ok {
 		os.Exit(exitErr.ExitCode())
