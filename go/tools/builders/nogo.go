@@ -86,10 +86,16 @@ func nogo(args []string) error {
 		return err
 	}
 
-	return runNogo(workDir, nogoPath, goSrcs, ignoreSrcs, facts, factsOnly, importPath, importcfgPath, goVersion, outFactsPath, outPath)
+	var otherFiles []string
+	for _, files := range [][]fileInfo{srcs.cSrcs, srcs.cxxSrcs, srcs.objcSrcs, srcs.objcxxSrcs, srcs.sSrcs, srcs.hSrcs, srcs.sysoSrcs} {
+		for _, file := range files {
+			otherFiles = append(otherFiles, file.filename)
+		}
+	}
+	return runNogo(workDir, nogoPath, goSrcs, otherFiles, ignoreSrcs, facts, factsOnly, importPath, importcfgPath, goVersion, outFactsPath, outPath)
 }
 
-func runNogo(workDir string, nogoPath string, srcs, ignores []string, facts []archive, factsOnly bool, packagePath, importcfgPath, goVersion, outFactsPath, outDirPath string) error {
+func runNogo(workDir string, nogoPath string, srcs, otherFiles, ignores []string, facts []archive, factsOnly bool, packagePath, importcfgPath, goVersion, outFactsPath, outDirPath string) error {
 	if len(srcs) == 0 {
 		// emit_compilepkg expects a nogo facts file, even if it's empty.
 		err := os.WriteFile(outFactsPath, nil, 0o666)
@@ -115,6 +121,9 @@ func runNogo(workDir string, nogoPath string, srcs, ignores []string, facts []ar
 	args = append(args, "-x", outFactsPath)
 	for _, ignore := range ignores {
 		args = append(args, "-ignore", ignore)
+	}
+	for _, file := range otherFiles {
+		args = append(args, "-other_file", file)
 	}
 	args = append(args, srcs...)
 

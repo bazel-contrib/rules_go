@@ -122,7 +122,7 @@ go_library(
 
 go_library(
     name = "no_errors",
-    srcs = ["no_errors.go"],
+    srcs = ["no_errors.go", "fixture.s", "excluded.s"],
     importpath = "noerrors",
     deps = [":dep"],
 )
@@ -152,6 +152,14 @@ go_library(
     tags = ["no-nogo"],
 )
 
+-- fixture.s --
+// Assembly input for the no_errors package.
+
+-- excluded.s --
+//go:build nogo_fixture_never_enabled
+
+// This file is excluded by build constraints.
+
 -- foofuncname.go --
 // foofuncname checks for functions named "Foo".
 // It has the same package name as another check to test the checks with
@@ -159,7 +167,9 @@ go_library(
 package importfmt
 
 import (
+	"fmt"
 	"go/ast"
+	"path/filepath"
 
 	"golang.org/x/tools/go/analysis"
 )
@@ -173,6 +183,9 @@ var Analyzer = &analysis.Analyzer{
 }
 
 func run(pass *analysis.Pass) (interface{}, error) {
+	if pass.Pkg.Path() == "noerrors" && (len(pass.OtherFiles) != 1 || filepath.Base(pass.OtherFiles[0]) != "fixture.s") {
+		return nil, fmt.Errorf("OtherFiles = %v, want fixture.s only", pass.OtherFiles)
+	}
 	for _, f := range pass.Files {
 		// TODO(samueltan): use package inspector once the latest golang.org/x/tools
 		// changes are pulled into this branch  (see #1755).

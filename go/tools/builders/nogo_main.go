@@ -80,8 +80,9 @@ func run(args []string) (error, int) {
 	packagePath := flags.String("p", "", "The package path (importmap) of the package being compiled")
 	xPath := flags.String("x", "", "The archive file where serialized facts should be written")
 	nogoFixDir := flags.String("fix_dir", "", "The path of the directory to store the nogo fixes in")
-	var ignores multiFlag
+	var ignores, otherFiles multiFlag
 	flags.Var(&ignores, "ignore", "Names of files to ignore")
+	flags.Var(&otherFiles, "other_file", "Names of declared non-Go sources")
 	flags.Parse(args)
 	srcs := flags.Args()
 
@@ -92,7 +93,7 @@ func run(args []string) (error, int) {
 
 	normalizedGoVersion := normalizeGoVersion(*goVersion)
 
-	diagnostics, pkg, err := checkPackage(analyzers, *packagePath, normalizedGoVersion, packageFile, importMap, factMap, *factsOnly, srcs, ignores)
+	diagnostics, pkg, err := checkPackage(analyzers, *packagePath, normalizedGoVersion, packageFile, importMap, factMap, *factsOnly, srcs, ignores, otherFiles)
 	if err != nil {
 		return fmt.Errorf("error running analyzers: %v", err), nogoError
 	}
@@ -232,7 +233,7 @@ func setAnalyzerFlags(a *analysis.Analyzer, flags map[string]string) error {
 // It returns an empty string if no source code diagnostics need to be printed.
 //
 // This implementation was adapted from that of golang.org/x/tools/go/checker/internal/checker.
-func checkPackage(analyzers []*analysis.Analyzer, packagePath, goVersion string, packageFile, importMap, factMap map[string]string, factsOnly bool, filenames, ignoreFiles []string) ([]diagnosticEntry, *goPackage, error) {
+func checkPackage(analyzers []*analysis.Analyzer, packagePath, goVersion string, packageFile, importMap, factMap map[string]string, factsOnly bool, filenames, ignoreFiles, otherFiles []string) ([]diagnosticEntry, *goPackage, error) {
 	// Register fact types and establish dependencies between analyzers.
 	actions := make(map[*analysis.Analyzer]*action)
 	var visit func(a *analysis.Analyzer) *action
@@ -302,24 +303,18 @@ func checkPackage(analyzers []*analysis.Analyzer, packagePath, goVersion string,
 		return nil, nil, fmt.Errorf("error loading package: %v", err)
 	}
 
+	pkg.otherFiles = otherFiles
 	for _, act := range actions {
 		act.pkg = pkg
 	}
 
-	ignoreFilesSet := map[string]struct{}{}
-	for _, ignore := range ignoreFiles {
-		ignoreFilesSet[ignore] = struct{}{}
+	pkg.ignoredFiles = make(map[string]struct{}, len(ignoreFiles))
+	for _, filename := range ignoreFiles {
+		pkg.ignoredFiles[filename] = struct{}{}
 	}
 	// Process nolint directives similar to golangci-lint.
-	// Also skip over fully ignored files.
 	for _, f := range pkg.syntax {
-		if _, ok := ignoreFilesSet[pkg.fset.Position(f.Pos()).Filename]; ok {
-			for _, act := range actions {
-				act.nolint = append(act.nolint, &Range{
-					from: pkg.fset.Position(f.Pos()),
-					to:   pkg.fset.Position(f.End()).Line,
-				})
-			}
+		if _, ok := pkg.ignoredFiles[pkg.fset.PositionFor(f.Pos(), false).Filename]; ok {
 			continue
 		}
 		// CommentMap will correctly associate comments to the largest node group
@@ -446,7 +441,15 @@ func (act *action) execOnce() {
 		inputs[dep.a] = dep.result
 	}
 
-	ignoreNolintReporter := func(d analysis.Diagnostic) {
+	report := func(d analysis.Diagnostic) {
+		// Match the input filename even when a line directive changes the
+		// position shown in the diagnostic.
+		if len(act.pkg.ignoredFiles) != 0 {
+			filename := act.pkg.fset.PositionFor(d.Pos, false).Filename
+			if _, ok := act.pkg.ignoredFiles[filename]; ok {
+				return
+			}
+		}
 		pos := act.pkg.fset.Position(d.Pos)
 		for _, rng := range act.nolint {
 			// The list of nolint ranges is built for the entire package. Make sure we
@@ -472,10 +475,11 @@ func (act *action) execOnce() {
 		Analyzer:          act.a,
 		Fset:              act.pkg.fset,
 		Files:             act.pkg.syntax,
+		OtherFiles:        act.pkg.otherFiles,
 		Pkg:               act.pkg.types,
 		TypesInfo:         act.pkg.typesInfo,
 		ResultOf:          inputs,
-		Report:            ignoreNolintReporter,
+		Report:            report,
 		ImportPackageFact: act.pkg.facts.ImportPackageFact,
 		ExportPackageFact: act.pkg.facts.ExportPackageFact,
 		ImportObjectFact:  act.pkg.facts.ImportObjectFact,
@@ -559,6 +563,10 @@ type goPackage struct {
 	fset *token.FileSet
 	// syntax is the package's syntax trees.
 	syntax []*ast.File
+	// otherFiles are non-Go sources selected by the build constraints.
+	otherFiles []string
+	// ignoredFiles may be read by analyzers, but their diagnostics are hidden.
+	ignoredFiles map[string]struct{}
 	// types provides type information for the package.
 	types *types.Package
 	// facts contains information saved by the analysis framework. Passes may
