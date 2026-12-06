@@ -292,6 +292,10 @@ contain the following key-value pairs:
 | ``flag.Value`` specified by the analyzer.                                                        |
 +----------------------------+---------------------------------------------------------------------+
 
+An analyzer flag configured with the value ``${stdlib_dir}`` receives the directory
+containing the target Go standard library archives. The compiler install suffix
+selects the archives for the target architecture and build mode.
+
 ``nogo`` also supports a special key to specify the same config for all analyzers, even if they are
 not explicitly specified called ``_base``. See below for an example of its usage.
 

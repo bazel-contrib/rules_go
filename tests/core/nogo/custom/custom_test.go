@@ -169,6 +169,7 @@ package importfmt
 import (
 	"fmt"
 	"go/ast"
+	"os"
 	"path/filepath"
 
 	"golang.org/x/tools/go/analysis"
@@ -182,7 +183,22 @@ var Analyzer = &analysis.Analyzer{
 	Doc:  doc,
 }
 
+var stdlibDir string
+
+func init() {
+	Analyzer.Flags.StringVar(&stdlibDir, "stdlib-dir", "", "target SDK archive directory")
+}
+
 func run(pass *analysis.Pass) (interface{}, error) {
+	if stdlibDir != "" {
+		archive, err := os.Open(filepath.Join(stdlibDir, "internal", "abi.a"))
+		if err != nil {
+			return nil, err
+		}
+		if err := archive.Close(); err != nil {
+			return nil, err
+		}
+	}
 	if pass.Pkg.Path() == "noerrors" && (len(pass.OtherFiles) != 1 || filepath.Base(pass.OtherFiles[0]) != "fixture.s") {
 		return nil, fmt.Errorf("OtherFiles = %v, want fixture.s only", pass.OtherFiles)
 	}
@@ -413,7 +429,10 @@ func run(pass *analysis.Pass) (interface{}, error) {
     }
   },
   "foofuncname": {
-    "description": "no exemptions since we know this check is 100% accurate"
+    "description": "no exemptions since we know this check is 100% accurate",
+    "analyzer_flags": {
+      "stdlib-dir": "${stdlib_dir}"
+    }
   },
   "visibility": {
     "exclude_files": {
@@ -615,6 +634,7 @@ func Test(t *testing.T) {
 			bazelArgs: []string{"--keep_going"},
 		}, {
 			desc:        "no_errors",
+			config:      "config.json",
 			target:      "//:no_errors",
 			wantSuccess: true,
 			excludes:    []string{"no_errors.go"},
