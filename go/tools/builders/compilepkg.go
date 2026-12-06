@@ -78,14 +78,15 @@ func compilePkg(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if err := goenv.checkFlagsAndSetGoroot(); err != nil {
+	if err := goenv.checkFlags(); err != nil {
 		return err
 	}
 	if importPath == "" {
 		importPath = packagePath
 	}
-	cgoEnabled := os.Getenv("CGO_ENABLED") == "1"
-	cc := os.Getenv("CC")
+	cgo, _ := goenv.lookupEnv("CGO_ENABLED")
+	cgoEnabled := cgo == "1"
+	cc, _ := goenv.lookupEnv("CC")
 	outLinkobjPath = abs(outLinkobjPath)
 	for i := range unfilteredSrcs {
 		unfilteredSrcs[i] = abs(unfilteredSrcs[i])
@@ -458,7 +459,7 @@ func compileArchive(
 	// Cgo is assembled by cc above.
 	if len(srcs.sSrcs) > 0 && !haveCgo {
 		includeSet := map[string]struct{}{
-			filepath.Join(os.Getenv("GOROOT"), "pkg", "include"): {},
+			filepath.Join(goenv.goroot, "pkg", "include"): {},
 			workDir: {},
 		}
 		for _, hdr := range srcs.hSrcs {
@@ -530,7 +531,7 @@ func checkImportsAndBuildCfg(goenv *env, importPath string, srcs archiveSrcs, de
 	}
 
 	// Build an importcfg file for the compiler.
-	importcfgPath, err := buildImportcfgFileForCompile(imports, goenv.installSuffix, workDir)
+	importcfgPath, err := buildImportcfgFileForCompile(goenv, imports, workDir)
 	if err != nil {
 		return "", nil, err
 	}

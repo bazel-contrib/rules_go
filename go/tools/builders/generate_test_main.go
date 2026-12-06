@@ -263,7 +263,7 @@ func genTestMain(args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if err := goenv.checkFlagsAndSetGoroot(); err != nil {
+	if err := goenv.checkFlags(); err != nil {
 		return err
 	}
 	// Process import args

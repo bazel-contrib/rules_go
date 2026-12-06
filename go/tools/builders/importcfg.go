@@ -17,7 +17,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -109,13 +108,9 @@ func checkImports(files []fileInfo, archives []archive, stdPackageListPath strin
 // buildImportcfgFileForCompile writes an importcfg file to be consumed by the
 // compiler. The file is constructed from direct dependencies and std imports.
 // The caller is responsible for deleting the importcfg file.
-func buildImportcfgFileForCompile(imports map[string]*archive, installSuffix, dir string) (string, error) {
+func buildImportcfgFileForCompile(goenv *env, imports map[string]*archive, dir string) (string, error) {
 	buf := &bytes.Buffer{}
-	goroot, ok := os.LookupEnv("GOROOT")
-	if !ok {
-		return "", errors.New("GOROOT not set")
-	}
-	goroot = abs(goroot)
+	prefix := abs(filepath.Join(goenv.goroot, "pkg", goenv.installSuffix))
 
 	sortedImports := make([]string, 0, len(imports))
 	for imp := range imports {
@@ -126,7 +121,7 @@ func buildImportcfgFileForCompile(imports map[string]*archive, installSuffix, di
 	for _, imp := range sortedImports {
 		if arc := imports[imp]; arc == nil {
 			// std package
-			path := filepath.Join(goroot, "pkg", installSuffix, filepath.FromSlash(imp))
+			path := filepath.Join(prefix, filepath.FromSlash(imp))
 			fmt.Fprintf(buf, "packagefile %s=%s.a\n", imp, path)
 		} else {
 			if imp != arc.packagePath {
@@ -153,13 +148,9 @@ func buildImportcfgFileForCompile(imports map[string]*archive, installSuffix, di
 	return filename, nil
 }
 
-func buildImportcfgFileForLink(archives []archive, stdPackageListPath, installSuffix, dir, modinfo string) (string, error) {
+func buildImportcfgFileForLink(goenv *env, archives []archive, stdPackageListPath, dir, modinfo string) (string, error) {
 	buf := &bytes.Buffer{}
-	goroot, ok := os.LookupEnv("GOROOT")
-	if !ok {
-		return "", errors.New("GOROOT not set")
-	}
-	prefix := abs(filepath.Join(goroot, "pkg", installSuffix))
+	prefix := abs(filepath.Join(goenv.goroot, "pkg", goenv.installSuffix))
 	stdPackageListFile, err := os.Open(stdPackageListPath)
 	if err != nil {
 		return "", err
