@@ -47,6 +47,22 @@ import (
 
 const nogoBaseConfigName = "_base"
 
+// collectAnalyzers keeps the first registration of each analyzer. A suite
+// may also include analyzers registered individually or by another suite.
+func collectAnalyzers(groups ...[]*analysis.Analyzer) []*analysis.Analyzer {
+	seen := make(map[*analysis.Analyzer]bool)
+	var ordered []*analysis.Analyzer
+	for _, group := range groups {
+		for _, a := range group {
+			if !seen[a] {
+				seen[a] = true
+				ordered = append(ordered, a)
+			}
+		}
+	}
+	return ordered
+}
+
 func init() {
 	if err := analysis.Validate(analyzers); err != nil {
 		log.Fatal(err)
