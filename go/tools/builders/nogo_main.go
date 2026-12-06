@@ -38,6 +38,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"text/scanner"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/gcexportdata"
@@ -328,17 +329,18 @@ func checkPackage(analyzers []*analysis.Analyzer, packagePath, goVersion string,
 			}
 			for _, group := range groups {
 				for _, comm := range group.List {
-					linters, ok := parseNolint(comm.Text)
-					if !ok {
-						continue
-					}
-					for analyzer, act := range actions {
-						if linters == nil || linters[analyzer.Name] {
-							act.nolint = append(act.nolint, rng)
-						}
-					}
+					addNolint(actions, rng, comm.Text)
 				}
 			}
+		}
+	}
+
+	for _, filename := range pkg.otherFiles {
+		if filepath.Ext(filename) != ".s" {
+			continue
+		}
+		if err := addAssemblyNolint(filename, actions); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -352,6 +354,47 @@ func checkPackage(analyzers []*analysis.Analyzer, packagePath, goVersion string,
 type Range struct {
 	from token.Position
 	to   int
+}
+
+// addAssemblyNolint applies a trailing comment to its line and a standalone
+// comment to the next line. Assembly has no Go syntax tree to supply ranges.
+func addAssemblyNolint(filename string, actions map[*analysis.Analyzer]*action) error {
+	content, err := os.ReadFile(filename)
+	if err != nil {
+		return fmt.Errorf("reading assembly suppressions in %s: %w", filename, err)
+	}
+	if !bytes.Contains(content, []byte("nolint")) {
+		return nil
+	}
+	var scan scanner.Scanner
+	scan.Init(bytes.NewReader(content))
+	scan.Mode = scanner.ScanComments | scanner.ScanStrings | scanner.ScanRawStrings | scanner.ScanChars
+	scan.Error = func(*scanner.Scanner, string) {} // Assembly syntax is checked by the assembler.
+	for kind := scan.Scan(); kind != scanner.EOF; kind = scan.Scan() {
+		if kind != scanner.Comment || !strings.HasPrefix(scan.TokenText(), "//") {
+			continue
+		}
+		line := scan.Position.Line
+		prefix := content[:scan.Position.Offset]
+		if len(bytes.TrimSpace(prefix[bytes.LastIndexByte(prefix, '\n')+1:])) == 0 {
+			line++
+		}
+		rng := &Range{from: token.Position{Filename: filename, Line: line}, to: line}
+		addNolint(actions, rng, scan.TokenText())
+	}
+	return nil
+}
+
+func addNolint(actions map[*analysis.Analyzer]*action, rng *Range, comment string) {
+	linters, ok := parseNolint(comment)
+	if !ok {
+		return
+	}
+	for analyzer, act := range actions {
+		if linters == nil || linters[analyzer.Name] {
+			act.nolint = append(act.nolint, rng)
+		}
+	}
 }
 
 // factProducers returns the set of analyzers that declare facts among the
