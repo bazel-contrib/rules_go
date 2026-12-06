@@ -92,10 +92,21 @@ func nogo(args []string) error {
 			otherFiles = append(otherFiles, file.filename)
 		}
 	}
-	return runNogo(workDir, nogoPath, goSrcs, otherFiles, ignoreSrcs, facts, factsOnly, importPath, importcfgPath, goVersion, outFactsPath, outPath)
+	stdlibDir := filepath.Join(abs(goenv.goroot), "pkg", goenv.installSuffix)
+	return runNogo(
+		workDir, nogoPath, stdlibDir,
+		goSrcs, otherFiles, ignoreSrcs, facts, factsOnly,
+		importPath, importcfgPath, goVersion, outFactsPath, outPath,
+	)
 }
 
-func runNogo(workDir string, nogoPath string, srcs, otherFiles, ignores []string, facts []archive, factsOnly bool, packagePath, importcfgPath, goVersion, outFactsPath, outDirPath string) error {
+func runNogo(
+	workDir, nogoPath, stdlibDir string,
+	srcs, otherFiles, ignores []string,
+	facts []archive,
+	factsOnly bool,
+	packagePath, importcfgPath, goVersion, outFactsPath, outDirPath string,
+) error {
 	if len(srcs) == 0 {
 		// emit_compilepkg expects a nogo facts file, even if it's empty.
 		err := os.WriteFile(outFactsPath, nil, 0o666)
@@ -109,6 +120,7 @@ func runNogo(workDir string, nogoPath string, srcs, otherFiles, ignores []string
 	args = append(args, "-p", packagePath)
 	args = append(args, "-fix_dir", outDirPath)
 	args = append(args, "-importcfg", importcfgPath)
+	args = append(args, "-stdlib_dir", stdlibDir)
 	if goVersion != "" {
 		args = append(args, "-go_version", goVersion)
 	}
