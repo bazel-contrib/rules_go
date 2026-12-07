@@ -126,16 +126,18 @@ var fuzzTargets = []testing.InternalFuzzTarget{
 {{end}}
 }
 
-var examples = []testing.InternalExample{
+var allExamples = []testing.InternalExample{
 {{range .Examples}}
 	{Name: "{{.Name}}", F: {{.Package}}.{{.Name}}, Output: {{printf "%q" .Output}}, Unordered: {{.Unordered}} },
 {{end}}
 }
 
-func testsInShard() []testing.InternalTest {
+// testsInShard returns the tests and examples to run in this shard. Examples
+// are numbered after the tests, so each one runs in exactly one shard.
+func testsInShard() ([]testing.InternalTest, []testing.InternalExample) {
 	totalShards, err := strconv.Atoi(os.Getenv("TEST_TOTAL_SHARDS"))
 	if err != nil || totalShards <= 1 {
-		return allTests
+		return allTests, allExamples
 	}
 	file, err := os.Create(os.Getenv("TEST_SHARD_STATUS_FILE"))
 	if err != nil {
@@ -144,7 +146,7 @@ func testsInShard() []testing.InternalTest {
 	_ = file.Close()
 	shardIndex, err := strconv.Atoi(os.Getenv("TEST_SHARD_INDEX"))
 	if err != nil || shardIndex < 0 {
-		return allTests
+		return allTests, allExamples
 	}
 	tests := []testing.InternalTest{}
 	for i, t := range allTests {
@@ -152,7 +154,13 @@ func testsInShard() []testing.InternalTest {
 			tests = append(tests, t)
 		}
 	}
-	return tests
+	examples := []testing.InternalExample{}
+	for i, e := range allExamples {
+		if (len(allTests) + i) % totalShards == shardIndex {
+			examples = append(examples, e)
+		}
+	}
+	return tests, examples
 }
 
 func main() {
@@ -192,7 +200,8 @@ func main() {
 		testdeps.CoverMarkProfileEmittedFunc = cfile.MarkProfileEmitted
 	{{end}}
 
-	m := testing.MainStart(testdeps.TestDeps{}, testsInShard(), benchmarks, fuzzTargets, examples)
+	tests, examples := testsInShard()
+	m := testing.MainStart(testdeps.TestDeps{}, tests, benchmarks, fuzzTargets, examples)
 
 	if filter := os.Getenv("TESTBRIDGE_TEST_ONLY"); filter != "" {
 		filters := strings.Split(filter, ",")
