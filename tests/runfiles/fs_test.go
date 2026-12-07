@@ -295,6 +295,23 @@ func TestFS_empty(t *testing.T) {
 			t.Errorf("got nonempty contents: %q", got)
 		}
 	})
+	t.Run("Seek", func(t *testing.T) {
+		f, err := fsys.Open("__init__.py")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		seeker := f.(io.Seeker)
+		if pos, err := seeker.Seek(0, io.SeekEnd); pos != 0 || err != nil {
+			t.Errorf("Seek(0, io.SeekEnd) = %d, %v; want 0, nil", pos, err)
+		}
+		if _, err := seeker.Seek(-1, io.SeekStart); err == nil {
+			t.Error("Seek(-1, io.SeekStart) succeeded, want an error")
+		}
+		if _, err := seeker.Seek(1, io.SeekStart); err == nil {
+			t.Error("Seek(1, io.SeekStart) succeeded, want an error")
+		}
+	})
 }
 
 func TestFS_seek(t *testing.T) {
@@ -317,6 +334,9 @@ func TestFS_seek(t *testing.T) {
 		"manifest":  runfiles.ManifestFile(manifest),
 	} {
 		t.Run(name, func(t *testing.T) {
+			// On Windows, Bazel sets RUNFILES_MANIFEST_FILE, which New prefers
+			// over the Directory option.
+			t.Setenv("RUNFILES_MANIFEST_FILE", "")
 			fsys, err := runfiles.New(opt)
 			if err != nil {
 				t.Fatal(err)

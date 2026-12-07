@@ -180,8 +180,14 @@ func (f emptyFile) Stat() (fs.FileInfo, error) { return emptyFileInfo(f), nil }
 func (f emptyFile) Read([]byte) (int, error)   { return 0, io.EOF }
 func (emptyFile) Close() error                 { return nil }
 
-// Seek implements [io.Seeker]. An empty file has only one offset, 0.
-func (emptyFile) Seek(int64, int) (int64, error) { return 0, nil }
+// Seek implements [io.Seeker]. An empty file has only one offset, 0, so a
+// seek to any other offset fails.
+func (f emptyFile) Seek(offset int64, whence int) (int64, error) {
+	if offset != 0 || whence < io.SeekStart || whence > io.SeekEnd {
+		return 0, &fs.PathError{Op: "seek", Path: string(f), Err: fs.ErrInvalid}
+	}
+	return 0, nil
+}
 
 type emptyFileInfo string
 
