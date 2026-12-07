@@ -13,15 +13,12 @@
 # limitations under the License.
 
 load(
-    "//go/private:context.bzl",
-    "validate_nogo",
-)
-load(
     "//go/private:mode.bzl",
     "LINKMODE_C_ARCHIVE",
     "LINKMODE_C_SHARED",
     "mode_string",
 )
+load("//go/private:nogo_scope.bzl", "should_validate_nogo")
 load(
     "//go/private:providers.bzl",
     "GoArchive",
@@ -69,7 +66,7 @@ def emit_archive(go, source = None, _recompile_suffix = "", recompile_internal_d
     if nogo != None and nogo.executable != None and not "no-nogo" in go._ctx.attr.tags:
         out_facts = go.declare_file(go, name = source.name, ext = pre_ext + ".facts")
         out_diagnostics = go.declare_directory(go, name = source.name, ext = pre_ext + "_nogo")
-        if validate_nogo(go):
+        if should_validate_nogo(go.label):
             out_nogo_validation = go.declare_file(go, name = source.name, ext = pre_ext + ".nogo")
         else:
             out_nogo_validation = None

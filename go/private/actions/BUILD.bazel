@@ -20,6 +20,7 @@ bzl_library(
     deps = [
         "//go/private:common",
         "//go/private:mode",
+        "//go/private:nogo_scope",
         "//go/private:providers",
         "//go/private/actions:compilepkg",
         "//go/private/rules:cgo",
