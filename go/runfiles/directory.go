@@ -15,6 +15,7 @@
 package runfiles
 
 import (
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -57,6 +58,11 @@ func (d Directory) open(name string) (fs.File, error) {
 type resolvedFile struct {
 	fs.ReadDirFile
 	lstatChildAfterReadlink func(string) (fs.FileInfo, error)
+}
+
+// Seek implements [io.Seeker], which [net/http.FS] requires.
+func (f *resolvedFile) Seek(offset int64, whence int) (int64, error) {
+	return f.ReadDirFile.(io.Seeker).Seek(offset, whence)
 }
 
 func (f *resolvedFile) ReadDir(n int) ([]fs.DirEntry, error) {
