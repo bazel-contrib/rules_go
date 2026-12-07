@@ -133,6 +133,16 @@ func (r renamedFile) Stat() (fs.FileInfo, error) {
 	return renamedFileInfo{info, r.name}, nil
 }
 
+// Seek implements [io.Seeker], which [net/http.FS] requires, if the underlying
+// file does.
+func (r renamedFile) Seek(offset int64, whence int) (int64, error) {
+	seeker, ok := r.File.(io.Seeker)
+	if !ok {
+		return 0, &fs.PathError{Op: "seek", Path: r.name, Err: fs.ErrInvalid}
+	}
+	return seeker.Seek(offset, whence)
+}
+
 func (r renamedFile) ReadDir(n int) ([]fs.DirEntry, error) {
 	readDirFile, ok := r.File.(fs.ReadDirFile)
 	if !ok {
@@ -169,6 +179,15 @@ type emptyFile string
 func (f emptyFile) Stat() (fs.FileInfo, error) { return emptyFileInfo(f), nil }
 func (f emptyFile) Read([]byte) (int, error)   { return 0, io.EOF }
 func (emptyFile) Close() error                 { return nil }
+
+// Seek implements [io.Seeker]. An empty file has only one offset, 0, so a
+// seek to any other offset fails.
+func (f emptyFile) Seek(offset int64, whence int) (int64, error) {
+	if offset != 0 || whence < io.SeekStart || whence > io.SeekEnd {
+		return 0, &fs.PathError{Op: "seek", Path: string(f), Err: fs.ErrInvalid}
+	}
+	return 0, nil
+}
 
 type emptyFileInfo string
 

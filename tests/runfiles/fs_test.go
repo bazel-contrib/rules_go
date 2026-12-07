@@ -17,6 +17,8 @@ package runfiles_test
 import (
 	"io"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path"
 	"path/filepath"
@@ -293,4 +295,83 @@ func TestFS_empty(t *testing.T) {
 			t.Errorf("got nonempty contents: %q", got)
 		}
 	})
+	t.Run("Seek", func(t *testing.T) {
+		f, err := fsys.Open("__init__.py")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		seeker := f.(io.Seeker)
+		if pos, err := seeker.Seek(0, io.SeekEnd); pos != 0 || err != nil {
+			t.Errorf("Seek(0, io.SeekEnd) = %d, %v; want 0, nil", pos, err)
+		}
+		if _, err := seeker.Seek(-1, io.SeekStart); err == nil {
+			t.Error("Seek(-1, io.SeekStart) succeeded, want an error")
+		}
+		if _, err := seeker.Seek(1, io.SeekStart); err == nil {
+			t.Error("Seek(1, io.SeekStart) succeeded, want an error")
+		}
+	})
+}
+
+func TestFS_seek(t *testing.T) {
+	dir := t.TempDir()
+	directory := filepath.Join(dir, "runfiles")
+	if err := os.MkdirAll(filepath.Join(directory, "my_repo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(directory, "my_repo", "file.txt")
+	if err := os.WriteFile(target, []byte("hello, world\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(dir, "manifest")
+	if err := os.WriteFile(manifest, []byte("my_repo/file.txt "+target+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, opt := range map[string]runfiles.Option{
+		"directory": runfiles.Directory(directory),
+		"manifest":  runfiles.ManifestFile(manifest),
+	} {
+		t.Run(name, func(t *testing.T) {
+			// On Windows, Bazel sets RUNFILES_MANIFEST_FILE, which New prefers
+			// over the Directory option.
+			t.Setenv("RUNFILES_MANIFEST_FILE", "")
+			fsys, err := runfiles.New(opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := fsys.Open("my_repo/file.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			seeker, ok := f.(io.Seeker)
+			if !ok {
+				t.Fatalf("%T does not implement io.Seeker", f)
+			}
+			if _, err := seeker.Seek(7, io.SeekStart); err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != "world\n" {
+				t.Errorf("got %q after Seek, want %q", got, "world\n")
+			}
+
+			// http.FS requires files to implement io.Seeker.
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest("GET", "/my_repo/file.txt", nil)
+			req.Header.Set("Range", "bytes=7-")
+			http.FileServer(http.FS(fsys)).ServeHTTP(rec, req)
+			if rec.Code != http.StatusPartialContent {
+				t.Fatalf("http.FileServer: got status %d, want %d; body: %q", rec.Code, http.StatusPartialContent, rec.Body.String())
+			}
+			if got := rec.Body.String(); got != "world\n" {
+				t.Errorf("http.FileServer: got %q, want %q", got, "world\n")
+			}
+		})
+	}
 }
