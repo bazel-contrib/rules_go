@@ -17,6 +17,7 @@
 # constraint_values, platforms, and toolchains.
 
 BAZEL_GOOS_CONSTRAINTS = {
+    "aix": "@platforms//os:aix",
     "android": "@platforms//os:android",
     "darwin": "@platforms//os:osx",
     "freebsd": "@platforms//os:freebsd",
