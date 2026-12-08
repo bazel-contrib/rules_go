@@ -29,6 +29,7 @@ GoArchiveData = provider()
 GoArchive = provider(fields = [
     "_buildinfo_link_inputs",
     "_headers",
+    "_instrumented",
     "cgo_deps",
     "cgo_exports",
     "cgo_link_inputs",

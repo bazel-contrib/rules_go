@@ -192,6 +192,25 @@ def count_group_matches(v, prefix, suffix):
 
     return count
 
+def has_instrumented_package(cover, archives):
+    """Reports whether a package is instrumented for coverage.
+
+    Args:
+        cover: depset of the sources of a package instrumented for coverage.
+        archives: GoArchives of the dependencies of the package.
+
+    Returns:
+        True if cover contains a Go source, or if a package of archives or of
+        their transitive dependencies is instrumented.
+    """
+    for f in cover.to_list():
+        if f.extension == "go":
+            return True
+    for a in archives:
+        if getattr(a, "_instrumented", False):
+            return True
+    return False
+
 # C/C++ compiler and linker options related to coverage instrumentation.
 COVERAGE_OPTIONS_DENYLIST = {
     "--coverage": None,
