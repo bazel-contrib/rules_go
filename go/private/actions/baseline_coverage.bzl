@@ -61,11 +61,13 @@ def _emit_baseline_coverage(go, ctx, *, sources, out_lcov):
         go: the Go context.
         ctx: the rule context.
         sources: candidate source files. Non-Go files are ignored, as are Go
-            files excluded by build constraints.
+            files excluded by build constraints. Generated files are ignored
+            too: Bazel leaves them out of InstrumentedFilesInfo, and therefore
+            out of the measured coverage.
         out_lcov: the File to write the LCOV tracefile to.
     """
     sdk = go.sdk
-    go_srcs = [src for src in sources if src.extension == "go"]
+    go_srcs = [src for src in sources if src.extension == "go" and src.is_source]
 
     args = go.builder_args(go)
     args.add_all(go_srcs, before_each = "-src")
