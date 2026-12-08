@@ -37,19 +37,22 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func fakeCCompiler(t *testing.T, supported, diagnostic string) string {
+func fakeCCompiler(t *testing.T, supported, diagnostic string) (*env, string) {
 	t.Helper()
 	cc, err := os.Executable()
 	if err != nil {
 		t.Fatalf("os.Executable: %v", err)
 	}
-	t.Setenv("RULES_GO_TEST_C_COMPILER_FLAGS", supported)
-	t.Setenv("RULES_GO_TEST_C_COMPILER_DIAGNOSTIC", diagnostic)
-	return cc
+	return &env{
+		parentEnv: os.Environ(),
+		childEnv: []string{
+			"RULES_GO_TEST_C_COMPILER_FLAGS=" + supported,
+			"RULES_GO_TEST_C_COMPILER_DIAGNOSTIC=" + diagnostic,
+		},
+	}, cc
 }
 
 func TestDefaultCFlags(t *testing.T) {
-	t.Setenv("GOOS", "linux")
 	testCases := []struct {
 		name      string
 		supported string
@@ -72,14 +75,14 @@ func TestDefaultCFlags(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			workDir := t.TempDir()
-			cc := fakeCCompiler(t, tc.supported, "unrecognized command-line option")
+			goenv, cc := fakeCCompiler(t, tc.supported, "unrecognized command-line option")
 			var want []string
 			if tc.prefix != "" {
 				want = append(want, tc.prefix+"="+abs(".")+"=.", tc.prefix+"="+workDir+"=.")
 			}
 			want = append(want, "-pthread")
-			if got := defaultCFlags(workDir, cc); !reflect.DeepEqual(got, want) {
-				t.Errorf("defaultCFlags(%q, %q) = %q, want %q", workDir, cc, got, want)
+			if got := goenv.defaultCFlags(workDir, cc, "linux"); !reflect.DeepEqual(got, want) {
+				t.Errorf("defaultCFlags(%q, %q, linux) = %q, want %q", workDir, cc, got, want)
 			}
 		})
 	}
@@ -103,8 +106,8 @@ func TestCCompilerSupportsFlag(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			cc := fakeCCompiler(t, "", tc.diagnostic)
-			if got := cCompilerSupportsFlag(t.TempDir(), cc, "-ffile-prefix-map=a=b"); got != tc.want {
+			goenv, cc := fakeCCompiler(t, "", tc.diagnostic)
+			if got := goenv.cCompilerSupportsFlag(t.TempDir(), cc, "-ffile-prefix-map=a=b"); got != tc.want {
 				t.Errorf("cCompilerSupportsFlag() = %t, want %t", got, tc.want)
 			}
 		})

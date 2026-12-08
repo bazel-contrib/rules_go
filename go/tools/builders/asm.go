@@ -62,7 +62,7 @@ func buildSymabisFile(goenv *env, packagePath string, sFiles, hFiles []fileInfo,
 	asmargs := goenv.goTool("asm")
 	asmargs = append(asmargs, "-trimpath", wd)
 	asmargs = append(asmargs, "-I", wd)
-	asmargs = append(asmargs, "-I", filepath.Join(os.Getenv("GOROOT"), "pkg", "include"))
+	asmargs = append(asmargs, "-I", filepath.Join(goenv.goroot, "pkg", "include"))
 	asmargs = append(asmargs, "-I", asmhdrDir)
 	seenHdrDirs := map[string]bool{wd: true, asmhdrDir: true}
 	for _, hFile := range hFiles {

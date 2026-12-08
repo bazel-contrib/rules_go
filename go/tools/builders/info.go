@@ -35,10 +35,10 @@ func run(args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if err := goenv.checkFlagsAndSetGoroot(); err != nil {
+	if err := goenv.checkFlags(); err != nil {
 		return err
 	}
-	os.Setenv("GO111MODULE", "off")
+	goenv.childEnv = append(goenv.childEnv, "GO111MODULE=off")
 	f := os.Stderr
 	if filename != "" {
 		var err error

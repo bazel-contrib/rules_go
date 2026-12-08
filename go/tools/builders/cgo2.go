@@ -26,7 +26,6 @@ import (
 	"io"
 	"io/ioutil"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -69,7 +68,8 @@ func cgo2(goenv *env, goSrcs, cgoSrcs, cSrcs, cxxSrcs, objcSrcs, objcxxSrcs, sSr
 	workDir = gen.workDir
 
 	// Compile C, C++, Objective-C/C++, and assembly code.
-	defaultCFlags := defaultCFlags(workDir, cc)
+	goos, _ := goenv.lookupEnv("GOOS")
+	defaultCFlags := goenv.defaultCFlags(workDir, cc, goos)
 	combinedCFlags := combineFlags(cppFlags, gen.hdrIncludes, cFlags, defaultCFlags)
 	asmCFlags := combineFlags(cppFlags, cFlags, defaultCFlags)
 	for _, lang := range []struct{ srcs, flags []string }{
@@ -107,7 +107,7 @@ func cgo2(goenv *env, goSrcs, cgoSrcs, cSrcs, cxxSrcs, objcSrcs, objcxxSrcs, sSr
 		// symbols - the real link that happens at the end will fail if they
 		// rightfully can't be resolved.
 		var allowUnresolvedSymbolsLdFlag string
-		switch os.Getenv("GOOS") {
+		switch goos {
 		case "windows":
 			// MinGW's linker doesn't seem to support --unresolved-symbols
 			// and MSVC isn't supported at all.
@@ -234,7 +234,8 @@ func generateCgoSources(goenv *env, baseWorkDir, subdir string, cgoSrcs, cSrcs, 
 			}
 		}
 	}
-	combinedLdFlags = append(combinedLdFlags, defaultLdFlags()...)
+	goos, _ := goenv.lookupEnv("GOOS")
+	combinedLdFlags = append(combinedLdFlags, defaultLdFlags(goos)...)
 
 	// go 1.23+ supports ldflags file.
 	// https://go-review.googlesource.com/c/go/+/584655
@@ -244,6 +245,7 @@ func generateCgoSources(goenv *env, baseWorkDir, subdir string, cgoSrcs, cSrcs, 
 	}
 
 	var ldflagsFile *os.File
+	var cgoEnv []string
 	combinedLdFlagsStr := strings.Join(combinedLdFlags, " ")
 	if canUseLdflagsFile {
 		// Write linker flags to a temporary file instead of pasing via env variable.
@@ -266,7 +268,7 @@ func generateCgoSources(goenv *env, baseWorkDir, subdir string, cgoSrcs, cSrcs, 
 		}
 	} else {
 		// Fallback to env variable for backwards compatibility with older `go` versions.
-		os.Setenv("CGO_LDFLAGS", combinedLdFlagsStr)
+		cgoEnv = append(cgoEnv, "CGO_LDFLAGS="+combinedLdFlagsStr)
 	}
 
 	// If cgo sources are in different directories, gather them into a temporary
@@ -326,7 +328,7 @@ func generateCgoSources(goenv *env, baseWorkDir, subdir string, cgoSrcs, cSrcs, 
 	args = append(args, hdrIncludes...)
 	args = append(args, cFlags...)
 	args = append(args, cgoSrcs...)
-	if err := goenv.runCommand(args); err != nil {
+	if err := goenv.runCommandWithEnv(args, cgoEnv); err != nil {
 		return nil, err
 	}
 
@@ -389,7 +391,8 @@ func compileCSources(goenv *env, cSrcs, cxxSrcs, objcSrcs, objcxxSrcs, sSrcs, hS
 		}
 	}
 
-	defaultCFlags := defaultCFlags(workDir, cc)
+	goos, _ := goenv.lookupEnv("GOOS")
+	defaultCFlags := goenv.defaultCFlags(workDir, cc, goos)
 	for _, lang := range []struct{ srcs, flags []string }{
 		{cSrcs, combineFlags(cppFlags, hdrIncludes, cFlags, defaultCFlags)},
 		{cxxSrcs, combineFlags(cppFlags, hdrIncludes, cxxFlags, defaultCFlags)},
@@ -427,12 +430,12 @@ func cCompile(goenv *env, src, cc string, flags []string, out string) error {
 	return goenv.runCommand(args)
 }
 
-func defaultCFlags(workDir, cc string) []string {
+func (e *env) defaultCFlags(workDir, cc, goos string) []string {
 	var flags []string
 	// Prefer -ffile-prefix-map, which also remaps __FILE__. Fall back to
 	// -fdebug-prefix-map, or omit path remapping if neither is supported.
 	for _, prefixMap := range []string{"-ffile-prefix-map", "-fdebug-prefix-map"} {
-		if cCompilerSupportsFlag(workDir, cc, prefixMap+"=a=b") {
+		if e.cCompilerSupportsFlag(workDir, cc, prefixMap+"=a=b") {
 			flags = append(flags,
 				prefixMap+"="+abs(".")+"=.",
 				prefixMap+"="+workDir+"=.",
@@ -440,7 +443,6 @@ func defaultCFlags(workDir, cc string) []string {
 			break
 		}
 	}
-	goos := os.Getenv("GOOS")
 	switch {
 	case goos == "darwin" || goos == "ios":
 		return flags
@@ -449,7 +451,7 @@ func defaultCFlags(workDir, cc string) []string {
 	}
 }
 
-func cCompilerSupportsFlag(workDir, cc, flag string) bool {
+func (e *env) cCompilerSupportsFlag(workDir, cc, flag string) bool {
 	out := os.DevNull
 	// Some Windows compilers create a literal NUL file instead of using the
 	// null device, causing cleanup failures. See golang.org/issue/36000.
@@ -462,8 +464,10 @@ func cCompilerSupportsFlag(workDir, cc, flag string) bool {
 		out = f.Name()
 		defer os.Remove(out)
 	}
-	cmd := exec.Command(cc, flag, "-c", "-x", "c", "-", "-o", out)
-	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
+	cmd := e.command(
+		[]string{cc, flag, "-c", "-x", "c", "-", "-o", out},
+		[]string{"LC_ALL=C"},
+	)
 	output, _ := cmd.CombinedOutput()
 	for _, diagnostic := range []string{"unrecognized", "unknown", "unrecognised", "is not supported", "not recognized", "unsupported"} {
 		if bytes.Contains(output, []byte(diagnostic)) {
@@ -473,8 +477,7 @@ func cCompilerSupportsFlag(workDir, cc, flag string) bool {
 	return true
 }
 
-func defaultLdFlags() []string {
-	goos := os.Getenv("GOOS")
+func defaultLdFlags(goos string) []string {
 	switch {
 	case goos == "android":
 		return []string{"-llog", "-ldl"}
