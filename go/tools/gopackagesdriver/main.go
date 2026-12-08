@@ -151,7 +151,10 @@ func main() {
 	defer cancel()
 
 	if err := run(ctx, os.Stdin, os.Stdout, os.Args[1:]); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v", err)
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		if pkgJSONList != "" {
+			os.Exit(1)
+		}
 		// gopls will check the packages driver exit code, and if there is an
 		// error, it will fall back to go list. Obviously we don't want that,
 		// so force a 0 exit code.

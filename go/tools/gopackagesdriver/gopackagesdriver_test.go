@@ -554,6 +554,37 @@ func TestPkgJSONList(t *testing.T) {
 	if len(prefix.Roots) != 2 {
 		t.Fatalf("example.com/offline/...: expected 2 roots, got %v", prefix.Roots)
 	}
+	if !sort.StringsAreSorted(prefix.Roots) {
+		t.Errorf("prefix.Roots not sorted: %v", prefix.Roots)
+	}
+	pkgIDs := make([]string, len(prefix.Packages))
+	for i, p := range prefix.Packages {
+		pkgIDs[i] = p.ID
+	}
+	if !sort.StringsAreSorted(pkgIDs) {
+		t.Errorf("prefix.Packages not sorted by ID: %v", pkgIDs)
+	}
+
+	stdlibResp := runForTest(t, packages.DriverRequest{Mode: mode}, ".", "io")
+	if len(stdlibResp.Roots) != 1 {
+		t.Fatalf("io: expected 1 root, got %v", stdlibResp.Roots)
+	}
+	ioPkg := findPackageByID(stdlibResp.Packages, stdlibResp.Roots[0])
+	if ioPkg == nil || ioPkg.PkgPath != "io" {
+		t.Fatalf("io package missing or wrong PkgPath: %+v", ioPkg)
+	}
+
+	// Verify GOPACKAGESDRIVER_PKG_JSON_ROOT works when cwd differs from execroot
+	// (simulating packages.Config.Dir != execroot).
+	otherDir := t.TempDir()
+	if err := os.Chdir(otherDir); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOPACKAGESDRIVER_PKG_JSON_ROOT", execRoot)
+	relResp := runForTest(t, packages.DriverRequest{Mode: mode}, ".", "example.com/offline/lib")
+	if len(relResp.Roots) != 1 || relResp.Roots[0] != resp.Roots[0] {
+		t.Fatalf("with GOPACKAGESDRIVER_PKG_JSON_ROOT: roots = %v, want %v", relResp.Roots, resp.Roots)
+	}
 
 	runForTestExpectError(t, "found no packages matching import path", packages.DriverRequest{}, ".", "example.com/missing")
 	runForTestExpectError(t, "not supported", packages.DriverRequest{}, ".", "file=lib.go")

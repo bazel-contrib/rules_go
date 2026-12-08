@@ -25,12 +25,16 @@ import (
 type PackageRegistry struct {
 	packagesByID map[string]*packages.Package
 	stdlib       map[string]*packages.Package
+	xtests       map[string]struct{}
+	xtestByBase  map[string]string
 }
 
 func NewPackageRegistry(pkgs ...*FlatPackage) *PackageRegistry {
 	pr := &PackageRegistry{
 		packagesByID: map[string]*packages.Package{},
 		stdlib:       map[string]*packages.Package{},
+		xtests:       map[string]struct{}{},
+		xtestByBase:  map[string]string{},
 	}
 	pr.Add(pkgs...)
 	return pr
@@ -69,12 +73,16 @@ func (pr *PackageRegistry) Add(pkgs ...*FlatPackage) *PackageRegistry {
 	return pr
 }
 
-func (pr *PackageRegistry) ResolvePaths(prf PathResolverFunc) error {
+func (pr *PackageRegistry) resolvePaths(prf PathResolverFunc) {
 	for _, pkg := range pr.packagesByID {
 		ResolvePaths(pkg, prf)
-		FilterFilesForBuildTags(pkg)
 	}
-	return nil
+}
+
+func (pr *PackageRegistry) filterFilesForBuildTags(overlays map[string][]byte) {
+	for _, pkg := range pr.packagesByID {
+		FilterFilesForBuildTags(pkg, overlays)
+	}
 }
 
 // ResolveImports adds stdlib imports to packages. This is required because
@@ -89,14 +97,31 @@ func (pr *PackageRegistry) ResolveImports(overlays map[string][]byte) error {
 		return nil
 	}
 
-	for _, pkg := range pr.packagesByID {
+	ids := make([]string, 0, len(pr.packagesByID))
+	for id := range pr.packagesByID {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	for _, id := range ids {
+		pkg := pr.packagesByID[id]
 		if err := ResolveImports(pkg, resolve, overlays); err != nil {
 			return err
 		}
 
-		testPkg := MoveTestFiles(pkg)
+		testPkg := MoveTestFiles(pkg, overlays)
 		if testPkg != nil {
+			synthID := testPkg.ID
+			for i := 2; ; i++ {
+				if _, exists := pr.packagesByID[synthID]; !exists {
+					break
+				}
+				synthID = fmt.Sprintf("%s_%d", testPkg.ID, i)
+			}
+			testPkg.ID = synthID
 			pr.packagesByID[testPkg.ID] = testPkg
+			pr.xtests[testPkg.ID] = struct{}{}
+			pr.xtestByBase[pkg.ID] = testPkg.ID
 		}
 	}
 
@@ -119,8 +144,9 @@ func (pr *PackageRegistry) walk(acc map[string]*packages.Package, root string) {
 }
 
 // MatchImportPaths maps import-path queries to package IDs already loaded
-// in the registry. "/..." is a prefix match. Stdlib packages are never
-// roots. file= and local-directory queries error — they need bazel query.
+// in the registry. "/..." is a prefix match and skips stdlib packages; exact
+// queries can match stdlib packages. file= and local-directory queries error
+// because they need bazel query.
 func (pr *PackageRegistry) MatchImportPaths(queries []string) ([]string, error) {
 	ids := make([]string, 0, len(queries))
 	seen := map[string]struct{}{}
@@ -142,14 +168,14 @@ func (pr *PackageRegistry) MatchImportPaths(queries []string) ([]string, error) 
 
 		matched := false
 		for _, pkg := range pr.packagesByID {
-			if _, isStdlib := pr.stdlib[pkg.PkgPath]; isStdlib {
-				continue
-			}
-			if exact != "" {
-				if pkg.PkgPath != exact {
+			if prefix != "" {
+				if _, isStdlib := pr.stdlib[pkg.PkgPath]; isStdlib {
 					continue
 				}
-			} else if pkg.PkgPath != prefix && !strings.HasPrefix(pkg.PkgPath, prefix+"/") {
+				if pkg.PkgPath != prefix && !strings.HasPrefix(pkg.PkgPath, prefix+"/") {
+					continue
+				}
+			} else if pkg.PkgPath != exact {
 				continue
 			}
 			matched = true
@@ -169,22 +195,27 @@ func (pr *PackageRegistry) MatchImportPaths(queries []string) ([]string, error) 
 }
 
 func (pr *PackageRegistry) Match(labels []string) ([]string, []*packages.Package) {
-	return pr.match(labels, true)
+	return pr.match(labels, true, true)
 }
 
 // MatchCanonicalIDs is like Match but does not prefix @ onto IDs.
 // Use it when IDs already come from .pkg.json.
-func (pr *PackageRegistry) MatchCanonicalIDs(ids []string) ([]string, []*packages.Package) {
-	return pr.match(ids, false)
+func (pr *PackageRegistry) MatchCanonicalIDs(ids []string, includeTests bool) ([]string, []*packages.Package) {
+	return pr.match(ids, false, includeTests)
 }
 
-func (pr *PackageRegistry) match(labels []string, canonicalize bool) ([]string, []*packages.Package) {
+func (pr *PackageRegistry) match(labels []string, canonicalize, includeTests bool) ([]string, []*packages.Package) {
 	roots := map[string]struct{}{}
 
 	for _, label := range labels {
 		// When packagesdriver is ran from rules go, rulesGoRepositoryName will just be @
 		if canonicalize && !strings.HasPrefix(label, "@") {
 			label = fmt.Sprintf("@%s", label)
+		}
+		if !includeTests {
+			if _, ok := pr.xtests[label]; ok {
+				continue
+			}
 		}
 
 		if label == RulesGoStdlibLabel {
@@ -196,8 +227,10 @@ func (pr *PackageRegistry) match(labels []string, canonicalize bool) ([]string, 
 		} else if _, ok := pr.packagesByID[label]; ok {
 			roots[label] = struct{}{}
 			// If an xtest package exists for this package add it to the roots
-			if _, ok := pr.packagesByID[label+"_xtest"]; ok {
-				roots[label+"_xtest"] = struct{}{}
+			if includeTests {
+				if xtestID, ok := pr.xtestByBase[label]; ok {
+					roots[xtestID] = struct{}{}
+				}
 			}
 		} else {
 			// Skip a package if we don't have .pkg.json for it.
@@ -214,11 +247,15 @@ func (pr *PackageRegistry) match(labels []string, canonicalize bool) ([]string, 
 		retRoots = append(retRoots, rootPkg)
 		pr.walk(walkedPackages, rootPkg)
 	}
+	sort.Strings(retRoots)
 
 	retPkgs := make([]*packages.Package, 0, len(walkedPackages))
 	for _, pkg := range walkedPackages {
 		retPkgs = append(retPkgs, pkg)
 	}
+	sort.Slice(retPkgs, func(i, j int) bool {
+		return retPkgs[i].ID < retPkgs[j].ID
+	})
 
 	return retRoots, retPkgs
 }

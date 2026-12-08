@@ -337,11 +337,15 @@ need to configure them:
 - `GOPACKAGESDRIVER_PKG_JSON_LIST`: path to a file listing `.pkg.json` files
   produced by `go_pkg_info_aspect`, one per line. When set, the driver answers
   from those files and never invokes `bazel`, so `go/packages`-based tools can
-  run inside a Bazel action. Placeholder paths resolve against the working
-  directory (the execution root inside an action). Only import-path queries
-  (optionally ending in `/...`) are supported. Files are filtered for the
+  run inside a Bazel action. Relative list and `.pkg.json` paths and
+  placeholder paths resolve against `GOPACKAGESDRIVER_PKG_JSON_ROOT` (defaulting
+  to the working directory, which is the execution root inside an action). Only
+  import-path queries are supported: exact queries can match standard-library
+  packages, while `/...` prefix queries skip stdlib. Files are filtered for the
   `GOOS`, `GOARCH` and `GOTAGS` of the driver's environment, so set them in the
-  action when targeting another platform.
+  action when targeting another platform. Setting `packages.Config.Tests` to
+  `false` excludes `_xtest` roots; full `go_test` vs `go_library` filtering
+  requires additional `.pkg.json` metadata in a follow-up.
 
   The list must contain the transitive `GoPkgInfo.pkg_json_files` and the
   `GoPkgInfo.stdlib_json_file`. Declare these JSON files, the list itself,
@@ -352,6 +356,12 @@ need to configure them:
   sources; without them, loading standard-library types with the default
   `export_stdlib = False`, or requesting dependency syntax, can fail inside
   a sandbox even though it works from an unsandboxed execution root.
+- `GOPACKAGESDRIVER_PKG_JSON_ROOT`: optional root directory used by
+  `GOPACKAGESDRIVER_PKG_JSON_LIST` mode to resolve relative list paths, relative
+  `.pkg.json` paths listed in it, and Bazel path placeholders. Defaults to the
+  current working directory. Set this to the action's execution root when the
+  caller sets `packages.Config.Dir` to a different directory (since `go/packages`
+  invokes the driver with `cmd.Dir = cfg.Dir`).
 
 ## Debugging
 It is possible to debug driver issues by calling it directly and looking at the errors
