@@ -35,6 +35,7 @@ func parseNolint(text string) (map[string]bool, bool) {
 	linters := strings.Split(parts[1], ",")
 	result := map[string]bool{}
 	for _, linter := range linters {
+		linter = strings.TrimSpace(linter)
 		if strings.EqualFold(linter, "all") {
 			return nil, true
 		}

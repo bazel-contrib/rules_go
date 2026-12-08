@@ -63,6 +63,17 @@ func TestParseNolint(t *testing.T) {
 			Linters: []string{"a", "b", "c"},
 		},
 		{
+			Name:    "Multiple linters with spaces",
+			Comment: "//nolint: a, b ,c",
+			Valid:   true,
+			Linters: []string{"a", "b", "c"},
+		},
+		{
+			Name:    "All linters (explicit) after a space",
+			Comment: "//nolint:a, all",
+			Valid:   true,
+		},
+		{
 			Name:    "Multiple linters with explanation",
 			Comment: "// nolint:a,b,c // some reason",
 			Valid:   true,
