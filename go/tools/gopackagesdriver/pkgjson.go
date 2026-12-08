@@ -58,10 +58,13 @@ func runFromPkgJSON(listPath string, request *packages.DriverRequest, queries []
 		}
 	}
 	resolve := func(p string) string {
+		if p == "" {
+			return ""
+		}
 		for _, placeholder := range []string{"__BAZEL_EXECROOT__", "__BAZEL_WORKSPACE__", "__BAZEL_OUTPUT_BASE__"} {
 			p = strings.Replace(p, placeholder, root, 1)
 		}
-		return p
+		return filepath.Clean(filepath.FromSlash(p))
 	}
 	driver, err := newJSONPackagesDriver(jsonFiles, resolve, request.Overlay, true)
 	if err != nil {

@@ -72,6 +72,10 @@ func TestRunFromPkgJSON(t *testing.T) {
 	if len(resp.Roots) != 1 || resp.Roots[0] != "//offline/lib:lib" {
 		t.Fatalf("roots: %v", resp.Roots)
 	}
+	lib := findPackageByID(resp.Packages, "//offline/lib:lib")
+	if lib == nil || lib.ExportFile != "" {
+		t.Fatalf("lib = %+v, want empty ExportFile", lib)
+	}
 	if findPackageByID(resp.Packages, "//offline/dep:dep") == nil {
 		t.Fatalf("dep missing from packages: %+v", resp.Packages)
 	}
