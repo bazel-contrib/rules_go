@@ -53,6 +53,12 @@ go_test(
     x_defs = {"runtime.godebugDefault": "panicnil=1"},
 )
 
+go_test(
+    name = "fips_godebug_gc_linkopts_test",
+    srcs = ["fips_godebug_x_def_test.go"],
+    gc_linkopts = ["-X", "runtime.godebugDefault=panicnil=1"],
+)
+
 -- version_test.go --
 package version_test
 
@@ -103,8 +109,8 @@ import (
 	"testing"
 )
 
-// The target sets runtime.godebugDefault to panicnil=1 through x_defs. That
-// setting and fips140=on must both apply.
+// The target sets runtime.godebugDefault to panicnil=1 through x_defs or
+// gc_linkopts. That setting and fips140=on must both apply.
 func Test(t *testing.T) {
 	if !fips140.Enabled() {
 		t.Error("crypto/fips140.Enabled() is false; want true under a GOFIPS140 build")
@@ -432,7 +438,7 @@ func TestGoFIPS140(t *testing.T) {
 use_repo(go_sdk, "go_sdk_fips")
 `)
 
-			if err := bazel_testing.RunBazel("test", "//:fips_test", "//:fips_godebug_x_def_test"); err != nil {
+			if err := bazel_testing.RunBazel("test", "//:fips_test", "//:fips_godebug_x_def_test", "//:fips_godebug_gc_linkopts_test"); err != nil {
 				t.Fatal(err)
 			}
 			if err := bazel_testing.RunBazel("test", "--@io_bazel_rules_go//go/config:race", "//:fips_test"); err != nil {

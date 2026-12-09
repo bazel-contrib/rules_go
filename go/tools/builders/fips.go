@@ -26,6 +26,37 @@ func fipsSnapshot() bool {
 	return v != "" && v != "off" && v != "latest"
 }
 
+// addFIPSGodebugDefault appends fips140=on to each runtime.godebugDefault that
+// args set with -X, in any form the linker's flag parser accepts, and reports
+// whether it found one.
+func addFIPSGodebugDefault(args []string) bool {
+	found := false
+	for i := 0; i < len(args); i++ {
+		flag, value, inline := strings.Cut(args[i], "=")
+		if flag != "-X" && flag != "--X" {
+			continue
+		}
+		if !inline {
+			i++
+			if i == len(args) {
+				break
+			}
+			value = args[i]
+		}
+		if !strings.HasPrefix(value, "runtime.godebugDefault=") {
+			continue
+		}
+		value += ",fips140=on"
+		if inline {
+			args[i] = flag + "=" + value
+		} else {
+			args[i] = value
+		}
+		found = true
+	}
+	return found
+}
+
 // fipsGorootPaths returns the GOROOT paths the go command needs in addition
 // to the usual ones to build with the current GOFIPS140.
 func fipsGorootPaths() []string {

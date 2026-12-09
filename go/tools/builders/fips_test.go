@@ -64,3 +64,51 @@ func TestReadFIPSPackageListMissingFile(t *testing.T) {
 		t.Error("got nil error, want an error")
 	}
 }
+
+func TestAddFIPSGodebugDefault(t *testing.T) {
+	for _, tc := range []struct {
+		desc      string
+		args      []string
+		want      []string
+		wantFound bool
+	}{
+		{
+			desc:      "separate value",
+			args:      []string{"-X", "runtime.godebugDefault=panicnil=1"},
+			want:      []string{"-X", "runtime.godebugDefault=panicnil=1,fips140=on"},
+			wantFound: true,
+		},
+		{
+			desc:      "inline value",
+			args:      []string{"-X=runtime.godebugDefault=panicnil=1"},
+			want:      []string{"-X=runtime.godebugDefault=panicnil=1,fips140=on"},
+			wantFound: true,
+		},
+		{
+			desc:      "double dash",
+			args:      []string{"--X", "runtime.godebugDefault=panicnil=1", "--X=runtime.godebugDefault=panicnil=0"},
+			want:      []string{"--X", "runtime.godebugDefault=panicnil=1,fips140=on", "--X=runtime.godebugDefault=panicnil=0,fips140=on"},
+			wantFound: true,
+		},
+		{
+			desc: "other symbols",
+			args: []string{"-X", "main.version=runtime.godebugDefault=x", "-X=main.godebugDefault=x", "-s"},
+			want: []string{"-X", "main.version=runtime.godebugDefault=x", "-X=main.godebugDefault=x", "-s"},
+		},
+		{
+			desc: "trailing flag",
+			args: []string{"-X"},
+			want: []string{"-X"},
+		},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			found := addFIPSGodebugDefault(tc.args)
+			if found != tc.wantFound {
+				t.Errorf("got found %v, want %v", found, tc.wantFound)
+			}
+			if !slices.Equal(tc.args, tc.want) {
+				t.Errorf("got %v, want %v", tc.args, tc.want)
+			}
+		})
+	}
+}
