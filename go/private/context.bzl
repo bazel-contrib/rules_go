@@ -401,6 +401,7 @@ def new_go_info(
         is_main = False,
         coverage_instrumented = None,
         generated_srcs = [],
+        _generated_cover_srcs = [],
         pathtype = None,
         deps = None,
         verify_resolver_deps = False):
@@ -420,6 +421,9 @@ def new_go_info(
     #TODO: stop collapsing a depset in this line...
     attr_srcs = [f for t in getattr(attr, "srcs", []) for f in as_iterable(t.files)]
     srcs = attr_srcs + generated_srcs
+    cover_srcs = attr_srcs if coverage_instrumented else []
+    if go.coverage_enabled:
+        cover_srcs = cover_srcs + _generated_cover_srcs
     embedsrcs = [f for t in getattr(attr, "embedsrcs", []) for f in as_iterable(t.files)]
     data = getattr(attr, "data", [])
 
@@ -443,7 +447,7 @@ def new_go_info(
         "mode": go.mode,
         "srcs": srcs,
         "embedsrcs": embedsrcs,
-        "cover": depset(attr_srcs) if coverage_instrumented else depset(),
+        "cover": depset(cover_srcs),
         "x_defs": {},
         "deps": deps,
         "gc_goopts": _expand_opts(go, "gc_goopts", getattr(attr, "gc_goopts", [])),
