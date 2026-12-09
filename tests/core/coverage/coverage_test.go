@@ -358,6 +358,36 @@ func testCoverageOfChildBinaries(t *testing.T, extraArgs ...string) {
 	}
 }
 
+func TestCoverageOfExcludedChildBinaryWithInstrumentedDeps(t *testing.T) {
+	// The binary itself is excluded, but it links the instrumented package b,
+	// whose BLiveBinary function only the binary calls.
+	if err := bazel_testing.RunBazel(
+		"coverage",
+		"--instrumentation_filter=-//:a_binary",
+		":a_test",
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	coveragePath := filepath.FromSlash("bazel-testlogs/a_test/coverage.dat")
+	coverageData, err := os.ReadFile(coveragePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if section := extractCoverageSection(string(coverageData), "SF:main.go"); section != nil {
+		t.Errorf("%s: expected no coverage for the excluded main.go, got %v", coveragePath, section)
+	}
+
+	// Lines 9 to 11 are BLiveBinary.
+	section := extractCoverageSection(string(coverageData), "SF:b.go")
+	for _, want := range []string{"DA:9,1", "DA:10,1", "DA:11,1"} {
+		if !slices.Contains(section, want) {
+			t.Errorf("%s: expected %q in the coverage of b.go, got %v", coveragePath, want, section)
+		}
+	}
+}
+
 func extractCoverageSection(coverageData, startAnchor string) []string {
 	lines := strings.Split(coverageData, "\n")
 	var (

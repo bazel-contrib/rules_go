@@ -160,7 +160,7 @@ def _go_binary_impl(ctx):
         static = ctx.attr.static,
     )
 
-    generated_srcs = []
+    generated_srcs, generated_cover_srcs = [], []
     deps = ctx.attr.deps
 
     if _needs_coverage_shim(go, ctx):
@@ -170,6 +170,13 @@ def _go_binary_impl(ctx):
             target_file = ctx.file._coverage_shim,
         )
         generated_srcs.append(coverage_shim)
+
+        # The Go runtime only publishes the coverage counters of a binary whose main package
+        # is instrumented, which is not the case when --instrumentation_filter excludes
+        # the binary but not its dependencies.
+        # Bazel leaves the generated shim out of the coverage report.
+        generated_cover_srcs.append(coverage_shim)
+
         deps = list(deps) + [ctx.attr._bincov]
 
     is_main = go.mode.linkmode not in (LINKMODE_SHARED, LINKMODE_PLUGIN)
@@ -177,6 +184,7 @@ def _go_binary_impl(ctx):
         go,
         ctx.attr,
         generated_srcs = generated_srcs,
+        _generated_cover_srcs = generated_cover_srcs,
         deps = [dep[GoArchive] for dep in deps],
         importable = False,
         is_main = is_main,
