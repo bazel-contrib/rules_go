@@ -26,13 +26,35 @@ func TestMain(m *testing.M) {
 	bazel_testing.TestMain(m, bazel_testing.Args{
 		Main: `
 -- BUILD.bazel --
-load("@io_bazel_rules_go//go:def.bzl", "go_path")
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_path")
 
 go_path(
     name = "gopath",
     mode = "copy",
     deps = ["//lib"],
 )
+
+go_path(
+    name = "transitioned_gopath",
+    mode = "copy",
+    deps = [":pure_bin"],
+)
+
+# The transition places //gen and its generated source in a different output
+# directory than transitioned_gopath.
+go_binary(
+    name = "pure_bin",
+    srcs = ["main.go"],
+    pure = "on",
+    deps = ["//gen"],
+)
+
+-- main.go --
+package main
+
+import _ "example.com/gen"
+
+func main() {}
 
 -- lib/BUILD.bazel --
 load("@io_bazel_rules_go//go:def.bzl", "go_library")
@@ -55,6 +77,34 @@ var Note string
 
 -- lib/note/a.txt --
 note
+-- gen/BUILD.bazel --
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+genrule(
+    name = "gen_go",
+    srcs = ["gen.go.in"],
+    outs = ["gen.go"],
+    cmd = "cp $< $@",
+)
+
+go_library(
+    name = "gen",
+    srcs = ["gen.go"],
+    embedsrcs = ["note/b.txt"],
+    importpath = "example.com/gen",
+    visibility = ["//visibility:public"],
+)
+
+-- gen/gen.go.in --
+package gen
+
+import _ "embed"
+
+//go:embed note/b.txt
+var Note string
+
+-- gen/note/b.txt --
+note
 `,
 	})
 }
@@ -68,15 +118,33 @@ func TestEmbedsrcKeepsItsPathInPackage(t *testing.T) {
 	if err := bazel_testing.RunBazel("build", "//:gopath"); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join("bazel-bin", "gopath", "src", "example.com", "lib", "note", "a.txt")
-	if _, err := os.Stat(want); err != nil {
-		var got []string
-		filepath.Walk(filepath.Join("bazel-bin", "gopath", "src"), func(path string, info os.FileInfo, err error) error {
-			if err == nil && !info.IsDir() {
-				got = append(got, path)
-			}
-			return nil
-		})
-		t.Fatalf("embedded file not found at %s; go_path contains %v", want, got)
+	checkGoPathFiles(t, "gopath", "example.com/lib/note/a.txt")
+}
+
+// TestEmbedsrcOfGeneratedSourceInOtherOutputDirectory checks that embedded files
+// are placed relative to a generated source that is not in the output directory
+// of the go_path target itself.
+func TestEmbedsrcOfGeneratedSourceInOtherOutputDirectory(t *testing.T) {
+	if err := bazel_testing.RunBazel("build", "//:transitioned_gopath"); err != nil {
+		t.Fatal(err)
+	}
+	checkGoPathFiles(t, "transitioned_gopath", "example.com/gen/gen.go", "example.com/gen/note/b.txt")
+}
+
+func checkGoPathFiles(t *testing.T, gopath string, wantFiles ...string) {
+	t.Helper()
+	srcDir := filepath.Join("bazel-bin", gopath, "src")
+	for _, wantFile := range wantFiles {
+		want := filepath.Join(srcDir, filepath.FromSlash(wantFile))
+		if _, err := os.Stat(want); err != nil {
+			var got []string
+			filepath.Walk(srcDir, func(path string, info os.FileInfo, err error) error {
+				if err == nil && !info.IsDir() {
+					got = append(got, path)
+				}
+				return nil
+			})
+			t.Fatalf("%s not found in %s; it contains %v", want, gopath, got)
+		}
 	}
 }
