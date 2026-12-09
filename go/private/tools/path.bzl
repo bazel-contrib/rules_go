@@ -66,20 +66,19 @@ def _go_path_impl(ctx):
     manifest_entries = []
     manifest_entry_map = {}
     for pkg in pkg_map.values():
-        # src_dir is the path to the directory holding the source.
-        # Paths to embedded sources will be relative to this path.
+        # src_dir is the path to the directory holding the source, relative to
+        # the source's root. Paths to embedded sources, relative to their own
+        # roots, will be relative to this path.
         src_dir = None
 
         for f in pkg.srcs:
-            src_dir = f.dirname
+            src_dir = paths.dirname(_root_relative_path(f))
             dst = pkg.dir + "/" + f.basename
             _add_manifest_entry(manifest_entries, manifest_entry_map, inputs, f, dst)
         for f in pkg.embedsrcs:
             if src_dir == None:
                 fail("cannot relativize {}: src_dir is unset".format(f.path))
-            embedpath = paths.relativize(f.path, f.root.path)
-            bin_prefix = ctx.bin_dir.path + "/"
-            dst = pkg.dir + "/" + paths.relativize(_trim_prefix(embedpath, bin_prefix), _trim_prefix(src_dir, bin_prefix))
+            dst = pkg.dir + "/" + paths.relativize(_root_relative_path(f), src_dir)
             _add_manifest_entry(manifest_entries, manifest_entry_map, inputs, f, dst)
     if ctx.attr.include_pkg:
         for pkg in pkg_map.values():
@@ -281,7 +280,6 @@ def _add_manifest_entry(entries, entry_map, inputs, src, dst):
     entry_map[dst] = src.path
     inputs.append(src)
 
-def _trim_prefix(s, prefix):
-    if s.startswith(prefix):
-        return s[len(prefix):]
-    return s
+def _root_relative_path(f):
+    """Returns the path of f relative to its root, e.g. "pkg/a.go" or "external/repo/pkg/a.go"."""
+    return paths.relativize(f.path, f.root.path)

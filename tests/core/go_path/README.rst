@@ -19,3 +19,8 @@ and verifies the file keeps its path relative to the package. The package and
 directory names use only characters that appear in Bazel output directory
 paths, which catches the output directory being removed character by character
 instead of as a prefix.
+
+It also builds a `go_path`_ that reaches a package with a generated source
+through a transition, so that the source is in a different output directory
+than the `go_path`_ itself, and verifies that the embedded file is placed
+relative to the package.
