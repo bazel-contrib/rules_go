@@ -595,6 +595,8 @@ default_go_config_info = GoConfigInfo(
     gc_goopts = [],
     amd64 = None,
     arm = None,
+    mips = None,
+    mips64 = None,
     pgoprofile = None,
     export_stdlib = False,
 )
@@ -742,6 +744,14 @@ def go_context(
     # See https://go.dev/wiki/MinimumRequirements#arm
     if mode.arm:
         env["GOARM"] = mode.arm
+
+    # Set GOMIPS and GOMIPS64 based on platform constraints in
+    # //go/constraints/mips and //go/constraints/mips64.
+    # See https://go.dev/wiki/MinimumRequirements#mips
+    if mode.mips:
+        env["GOMIPS"] = mode.mips
+    if mode.mips64:
+        env["GOMIPS64"] = mode.mips64
 
     if cgo_context_info:
         env.update(cgo_context_info.env)
@@ -1139,6 +1149,8 @@ def _go_config_impl(ctx):
         gc_goopts = ctx.attr.gc_goopts[BuildSettingInfo].value,
         amd64 = ctx.attr.amd64,
         arm = ctx.attr.arm,
+        mips = ctx.attr.mips,
+        mips64 = ctx.attr.mips64,
         pgoprofile = pgoprofile,
         export_stdlib = ctx.attr.export_stdlib[BuildSettingInfo].value,
     )
@@ -1193,6 +1205,8 @@ go_config = rule(
         ),
         "amd64": attr.string(),
         "arm": attr.string(),
+        "mips": attr.string(),
+        "mips64": attr.string(),
         "pgoprofile": attr.label(
             mandatory = True,
             allow_files = True,
