@@ -22,6 +22,7 @@ load(
     "asm_exts",
     "cgo_exts",
     "go_exts",
+    "has_instrumented_package",
     "syso_exts",
 )
 load(
@@ -46,6 +47,8 @@ load(
     "GoArchive",
     "GoInfo",
     "GoSDK",
+    "get_archive",
+    "get_source",
 )
 load(
     "//go/private/actions:baseline_coverage.bzl",
@@ -126,6 +129,24 @@ _go_cc_aspect = aspect(
     attr_aspects = ["deps", "embed"],
 )
 
+def _needs_coverage_shim(go, ctx):
+    """Reports whether the binary links a package instrumented for coverage.
+
+    The coverage shim collects the coverage of the binary when a test runs it.
+    A binary without any instrumented package has no coverage to collect.
+    """
+    if not go.coverage_enabled:
+        return False
+
+    covers = [depset(ctx.files.srcs)] if go.coverage_instrumented else []
+    archives = [get_archive(dep) for dep in ctx.attr.deps]
+
+    for s in [get_source(e) for e in ctx.attr.embed]:
+        covers.append(s.cover)
+        archives.extend(s.deps)
+
+    return has_instrumented_package(depset(transitive = covers), archives)
+
 def _go_binary_impl(ctx):
     """go_binary_impl emits actions for compiling and linking a go executable."""
     go = go_context(
@@ -142,7 +163,7 @@ def _go_binary_impl(ctx):
     generated_srcs = []
     deps = ctx.attr.deps
 
-    if go.coverage_enabled:
+    if _needs_coverage_shim(go, ctx):
         coverage_shim = ctx.actions.declare_file(ctx.attr.name + "_coverage_shim.go")
         ctx.actions.symlink(
             output = coverage_shim,

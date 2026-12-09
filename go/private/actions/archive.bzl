@@ -13,6 +13,10 @@
 # limitations under the License.
 
 load(
+    "//go/private:common.bzl",
+    "has_instrumented_package",
+)
+load(
     "//go/private:context.bzl",
     "validate_nogo",
 )
@@ -245,4 +249,5 @@ def emit_archive(go, source = None, _recompile_suffix = "", recompile_internal_d
         runfiles = runfiles,
         _headers = headers,
         _buildinfo_link_inputs = buildinfo_link_inputs,
+        _instrumented = has_instrumented_package(source.cover, direct),
     )

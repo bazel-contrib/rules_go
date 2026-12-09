@@ -24,6 +24,7 @@ load(
     "asm_exts",
     "cgo_exts",
     "go_exts",
+    "has_instrumented_package",
     "syso_exts",
 )
 load(
@@ -771,6 +772,7 @@ def _recompile_external_deps(go, external_go_info, internal_archive, library_lab
                     direct = ([package_metadata] if package_metadata else []) + [arc_data._imports],
                     transitive = [getattr(a, "_buildinfo_link_inputs", depset()) for a in deps],
                 ),
+                _instrumented = has_instrumented_package(go_info.cover, deps),
             )
         label_to_archive[label] = archive
 

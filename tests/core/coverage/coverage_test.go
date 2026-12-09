@@ -103,6 +103,21 @@ go_test(
     srcs = ["panicking_test.go"],
     embed = [":panicking"],
 )
+
+go_binary(
+    name = "uninstrumented_binary",
+    srcs = ["uninstrumented_main.go"],
+)
+
+go_test(
+    name = "uninstrumented_binary_test",
+    srcs = ["uninstrumented_binary_test.go"],
+    data = [":uninstrumented_binary"],
+    x_defs = {
+        "binaryRlocationPath": "$(rlocationpath :uninstrumented_binary)",
+    },
+    deps = ["@io_bazel_rules_go//go/runfiles"],
+)
 -- main.go --
 package main
 
@@ -219,6 +234,38 @@ func TestPanic(t *testing.T) {
 	}()
 	Panic()
 }
+-- uninstrumented_main.go --
+package main
+
+func main() {}
+-- uninstrumented_binary_test.go --
+package uninstrumented_binary_test
+
+import (
+	"bytes"
+	"os/exec"
+	"testing"
+
+	"github.com/bazelbuild/rules_go/go/runfiles"
+)
+
+var binaryRlocationPath string
+
+func TestBinaryIsQuiet(t *testing.T) {
+	p, err := runfiles.Rlocation(binaryRlocationPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd := exec.Command(p)
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%v: %s", err, stderr.String())
+	}
+	if stderr.Len() > 0 {
+		t.Errorf("expected no output on stderr, got %q", stderr.String())
+	}
+}
 `,
 	})
 }
@@ -331,6 +378,18 @@ func extractCoverageSection(coverageData, startAnchor string) []string {
 		}
 	}
 	return result
+}
+
+func TestCoverageOfUninstrumentedChildBinaries(t *testing.T) {
+	// The binary has no instrumented package, so it has no coverage to report
+	// and must not complain about it.
+	if err := bazel_testing.RunBazel(
+		"coverage",
+		"--instrumentation_filter=-//:uninstrumented_binary",
+		":uninstrumented_binary_test",
+	); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestCrossBuild(t *testing.T) {
