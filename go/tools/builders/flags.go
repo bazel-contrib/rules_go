@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"go/build"
+	"os"
 	"strings"
 	"unicode"
 )
@@ -131,5 +132,26 @@ func (f *tagFlag) String() string {
 func (f *tagFlag) Set(opt string) error {
 	tags := strings.Split(opt, ",")
 	build.Default.BuildTags = append(build.Default.BuildTags, tags...)
+	return nil
+}
+
+// tagsFileFlag adds the tags listed in a file, one per line, to the
+// build.Default context.
+type tagsFileFlag struct{}
+
+func (f *tagsFileFlag) String() string {
+	return ""
+}
+
+func (f *tagsFileFlag) Set(path string) error {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	for _, tag := range strings.Split(string(content), "\n") {
+		if tag != "" {
+			build.Default.BuildTags = append(build.Default.BuildTags, tag)
+		}
+	}
 	return nil
 }

@@ -103,3 +103,9 @@ bool_flag(
     build_setting_default = False,
     visibility = ["//visibility:public"],
 )
+
+bool_flag(
+    name = "narrow_compile_tags",
+    build_setting_default = False,
+    visibility = ["//visibility:public"],
+)

@@ -98,6 +98,34 @@ or using `Bazel configuration transitions`_.
 | golangci-lint or another tool that relies on GOPACKAGESDRIVER.               |
 +------------------------+---------------------+-------------------------------+
 
+Narrowing build tags
+~~~~~~~~~~~~~~~~~~~~
+
+The ``bool`` setting ``narrow_compile_tags`` (default ``false``) passes each
+compile action only those build tags that the build constraints
+(``//go:build`` and ``// +build`` lines) or ``_GOOS``/``_GOARCH`` file name
+suffixes of the package's own sources reference. Files are still selected
+exactly as they would be with all tags, but the compile action of a package
+no longer changes with tags that none of its files mention. This lets it be
+shared between configurations and builds that only differ in such tags.
+
+Sharing an action requires everything else about it to be identical:
+
+* Between configurations in the same build, e.g. binaries that set different
+  ``gotags``, compile actions are only identical with path mapping
+  (``--experimental_output_paths=strip``), which isn't available for packages
+  that use cgo.
+* Between builds with different tags, compile actions can be reused from a
+  disk or remote cache or from Bazel's local action cache. Without path
+  mapping, this requires that the output directories don't change with the
+  tags, e.g. because they are set with ``--define gotags=...``. Otherwise, the
+  paths of the builder and the standard library change as well.
+
+The cost is one additional small action per compiled package, which reads the
+leading comments of the package's sources if any tags are set, or a file write
+action otherwise. Link actions always receive all tags, since they are
+recorded in the binary's build information.
+
 Platforms
 ---------
 

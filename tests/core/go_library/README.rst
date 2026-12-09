@@ -6,6 +6,7 @@ Basic go_library functionality
 .. _#1520: https://github.com/bazelbuild/rules_go/issues/1520
 .. _#1772: https://github.com/bazelbuild/rules_go/issues/1772
 .. _#2058: https://github.com/bazelbuild/rules_go/issues/2058
+.. _#3012: https://github.com/bazel-contrib/rules_go/issues/3012
 .. _#3558: https://github.com/bazelbuild/rules_go/issues/3558
 .. _#4434: https://github.com/bazel-contrib/rules_go/issues/4434
 
@@ -61,3 +62,11 @@ trimpath_test
 -------------
 
 Verifies that trimpath has the expected effect on paths. Verifies `#4434`_.
+
+tags_narrowing_test
+-------------------
+
+Verifies that with ``//go/config:narrow_compile_tags``, the compile action of a
+`go_library`_ only depends on the build tags referenced by its own sources,
+while files are still selected according to all build tags, and that the
+setting is disabled by default. Related to `#3012`_.
