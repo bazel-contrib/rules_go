@@ -96,6 +96,19 @@ go_test(
 )
 
 go_test(
+    name = "filtertags_test",
+    size = "small",
+    srcs = [
+        "env.go",
+        "filter.go",
+        "filtertags.go",
+        "filtertags_test.go",
+        "flags.go",
+        "read.go",
+    ],
+)
+
+go_test(
     name = "fips_test",
     size = "small",
     srcs = [
@@ -166,6 +179,7 @@ filegroup(
         "env.go",
         "filter.go",
         "filter_buildid.go",
+        "filtertags.go",
         "fips.go",
         "flags.go",
         "generate_nogo_main.go",

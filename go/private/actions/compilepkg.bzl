@@ -49,6 +49,49 @@ def _embedlookupdir_arg(src):
         root_relative = root_relative[1:]
     return root_relative
 
+def _emit_tags_file(go, sources, out_lib):
+    """Returns a file listing the tags in go.mode.tags that the sources reference.
+
+    Build tags only influence the compilation of a package through the build
+    constraints and file names of its own sources, so the compile action only
+    needs the referenced tags. Passing just those keeps its key independent of
+    tags that are irrelevant for the package.
+
+    Returns None if //go/config:narrow_compile_tags is disabled, in which case
+    the compile action receives all tags on the command line instead.
+    """
+    if not go.mode.narrow_compile_tags:
+        return None
+
+    tags_file = go.actions.declare_file(
+        out_lib.basename.removesuffix(".a") + ".tags",
+        sibling = out_lib,
+    )
+    if not go.mode.tags or not sources:
+        # Has the same content as the output of the action below if none of
+        # the tags are referenced.
+        go.actions.write(tags_file, "")
+        return tags_file
+
+    args = go.tool_args(go)
+    args.add_joined("-tags", go.mode.tags, join_with = ",")
+    args.add_all(sources, before_each = "-src")
+    args.add("-o", tags_file)
+
+    # The C toolchain isn't involved, so this action can be path mapped even
+    # for cgo packages.
+    _, execution_requirements = path_mapping_action_settings(go)
+    go.actions.run(
+        inputs = sources,
+        outputs = [tags_file],
+        mnemonic = "GoFilterTags",
+        executable = go.toolchain._builder,
+        arguments = ["filtertags", args],
+        toolchain = GO_TOOLCHAIN_LABEL,
+        execution_requirements = execution_requirements,
+    )
+    return tags_file
+
 def emit_compilepkg(
         go,
         sources = None,
@@ -99,10 +142,13 @@ def emit_compilepkg(
     sdk = go.sdk
     inputs_direct = (sources + embedsrcs + [sdk.package_list, go.toolchain._pack] +
                      [archive.data.export_file for archive in archives])
+    tags_file = _emit_tags_file(go, sources, out_lib)
+    if tags_file:
+        inputs_direct.append(tags_file)
     inputs_transitive = [sdk.headers, sdk.tools, go.stdlib.libs, headers]
     outputs = [out_lib, out_export, out_imports]
 
-    shared_args = go.builder_args(go)
+    shared_args = go.builder_args(go, tags_file = tags_file)
     shared_args.add_all(sources, before_each = "-src")
 
     compile_args = go.tool_args(go)
@@ -214,6 +260,7 @@ def emit_compilepkg(
             go,
             shared_args = shared_args,
             sources = sources,
+            tags_file = tags_file,
             cgo_go_srcs = cgo_go_srcs,
             archives = archives,
             go_version = go.sdk.version,
@@ -228,6 +275,7 @@ def _run_nogo(
         shared_args,
         *,
         sources,
+        tags_file,
         cgo_go_srcs,
         archives,
         go_version,
@@ -241,6 +289,8 @@ def _run_nogo(
     inputs_direct = (sources + [sdk.package_list] +
                      [archive.data.facts_file for archive in archives if archive.data.facts_file] +
                      [archive.data.export_file for archive in archives])
+    if tags_file:
+        inputs_direct.append(tags_file)
     inputs_transitive = [sdk.tools, sdk.headers, go.stdlib.libs]
     outputs = [out_diagnostics, out_facts]
 

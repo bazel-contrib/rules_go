@@ -75,6 +75,7 @@ func envFlags(flags *flag.FlagSet) *env {
 	flags.StringVar(&env.sdk, "sdk", "", "Path to the Go SDK.")
 	flags.StringVar(&env.goroot, "goroot", "", "The value to set for GOROOT.")
 	flags.Var(&tagFlag{}, "tags", "List of build tags considered true.")
+	flags.Var(&tagsFileFlag{}, "tagsfile", "File listing build tags considered true, one per line.")
 	flags.StringVar(&env.installSuffix, "installsuffix", "", "Standard library under GOROOT/pkg")
 	flags.BoolVar(&env.verbose, "v", false, "Whether subprocess command lines should be printed")
 	flags.BoolVar(&env.shouldPreserveWorkDir, "work", false, "if true, the temporary work directory will be preserved")

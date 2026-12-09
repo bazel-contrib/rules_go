@@ -214,3 +214,9 @@ go_bazel_test(
     name = "trimpath_test",
     srcs = ["trimpath_test.go"],
 )
+
+go_bazel_test(
+    name = "tags_narrowing_test",
+    size = "medium",
+    srcs = ["tags_narrowing_test.go"],
+)

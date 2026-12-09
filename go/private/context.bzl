@@ -267,7 +267,7 @@ def _declare_directory(go, path = "", ext = "", name = ""):
 def _dirname(file):
     return file.dirname
 
-def _builder_args(go, command = None):
+def _builder_args(go, command = None, tags_file = None):
     args = go.actions.args()
     args.use_param_file("-param=%s")
     if command:
@@ -291,7 +291,10 @@ def _builder_args(go, command = None):
 
     mode = go.mode
     args.add("-installsuffix", installsuffix(mode))
-    args.add_joined("-tags", mode.tags, join_with = ",")
+    if tags_file:
+        args.add("-tagsfile", tags_file)
+    else:
+        args.add_joined("-tags", mode.tags, join_with = ",")
     return args
 
 def _tool_args(go):
@@ -601,6 +604,7 @@ default_go_config_info = GoConfigInfo(
     arm = None,
     pgoprofile = None,
     export_stdlib = False,
+    narrow_compile_tags = False,
 )
 
 def _cc_runtime_libs_for_mode(mode, cgo_tools):
@@ -1145,6 +1149,7 @@ def _go_config_impl(ctx):
         arm = ctx.attr.arm,
         pgoprofile = pgoprofile,
         export_stdlib = ctx.attr.export_stdlib[BuildSettingInfo].value,
+        narrow_compile_tags = ctx.attr.narrow_compile_tags[BuildSettingInfo].value,
     )
     validate_mode(go_config_info)
 
@@ -1203,6 +1208,10 @@ go_config = rule(
         ),
         "export_stdlib": attr.label(
             mandatory = False,
+            providers = [BuildSettingInfo],
+        ),
+        "narrow_compile_tags": attr.label(
+            mandatory = True,
             providers = [BuildSettingInfo],
         ),
         "force_pic": attr.bool(mandatory = True),

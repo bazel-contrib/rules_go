@@ -57,6 +57,8 @@ func main() {
 		action = nogoValidation
 	case "filterbuildid":
 		action = filterBuildID
+	case "filtertags":
+		action = filterTags
 	case "gentestmain":
 		action = genTestMain
 	case "link":
