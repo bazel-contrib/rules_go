@@ -20,7 +20,7 @@
 .. role:: value(code)
 .. |mandatory| replace:: **mandatory value**
 .. |logo| image:: nogo_logo.png
-.. footer:: The ``nogo`` logo was derived from the Go gopher, which was designed by Renee French. (http://reneefrench.blogspot.com/) The design is licensed under the Creative Commons 3.0 Attributions license. Read this article for more details: http://blog.golang.org/gopher
+.. footer:: The ``nogo`` logo was derived from the Go gopher, which was designed by Renee French. (http://reneefrench.blogspot.com/) The design is licensed under the Creative Commons 3.0 Attribution license. Read this article for more details: http://blog.golang.org/gopher
 
 
 ``nogo`` is a tool that analyzes the source code of Go programs. It runs
@@ -40,8 +40,8 @@ Setup
 -----
 
 Create a `nogo`_ target in a ``BUILD`` file in your workspace. The ``deps``
-attribute of this target must contain labels all the analyzers targets that you
-want to run.
+attribute of this target must contain the labels of all the analyzer targets
+that you want to run.
 
 .. code:: bzl
 
@@ -81,9 +81,9 @@ instead.
       excludes = ["@//generated:__subpackages__"],  # Labels to exclude.
     )
 
-**NOTE**: You must include ``"@//"`` prefix when referring to targets in the local
+**NOTE**: You must include the ``"@//"`` prefix when referring to targets in the local
 workspace. Also note that you cannot use this to refer to bzlmod repos, as the labels
-don't go though repo mapping.
+don't go through repo mapping.
 
 The `nogo`_ rule will generate a program that executes all the supplied
 analyzers at build-time. The generated ``nogo`` program will run alongside the
@@ -127,7 +127,7 @@ the ``TOOLS_NOGO`` list of dependencies.
 Usage
 ---------------------------------
 
-``nogo``, upon configured, will be invoked automatically when building any Go target in your
+``nogo``, once configured, will be invoked automatically when building any Go target in your
 workspace.  If any of the analyzers reject the program, the build will fail. However, since
 ``nogo`` runs in a `validation action`_ that is separate from compilation, you can use
 ``--keep_going`` to have compilation continue and see all ``nogo`` findings, not just those
@@ -171,11 +171,11 @@ In Golang, a linter is composed of multiple parts:
 
 - A collection of rules (checks) that define different validations against the source code
 
-- Optionally, each rules could be coupled with a fixer that can automatically fix the code.
+- Optionally, each rule can be coupled with a fixer that can automatically fix the code.
 
 - A configuration framework that allows users to enable/disable rules, and configure the rules.
 
-- A runner binary that orchestrate the above components.
+- A runner binary that orchestrates the above components.
 
 To help with the above, Go provides a framework called `analysis`_ that allows
 you to write a linter in a modular way. In which, you could define each rules as a separate
@@ -185,7 +185,7 @@ For example, `golangci-lint`_ or `staticcheck`_ are popular linters that are com
 analyzers, each of which is a collection of rules.
 
 ``nogo`` is a runner binary that runs a collection of analyzers while leveraging Bazel's
-action orchestration framework. In particular, ``nogo`` is run as part of rules_go GoCompilePkg
+action orchestration framework. In particular, ``nogo`` is run as part of the rules_go GoCompilePkg
 action, and it is run in parallel with the Go compiler. This allows ``nogo`` to benefit from
 Bazel's incremental build and caching as well as the Remote Build Execution framework.
 
@@ -201,7 +201,7 @@ large code bases. If you have a smaller code base, you could use ``golangci-lint
 If ``golangci-lint`` takes a really long time to run in your repository, you could try to use
 ``nogo`` instead.
 
-As of the moment of this writing, there is no way for ``nogo`` to apply the fixers coupled
+As of this writing, there is no way for ``nogo`` to apply the fixers coupled
 with the analyzers. So separate linters such as ``golangci-lint`` or ``staticcheck`` are more
 ergonomic to apply the fixes to the code base.
 
@@ -292,8 +292,8 @@ contain the following key-value pairs:
 | ``flag.Value`` specified by the analyzer.                                                        |
 +----------------------------+---------------------------------------------------------------------+
 
-``nogo`` also supports a special key to specify the same config for all analyzers, even if they are
-not explicitly specified called ``_base``. See below for an example of its usage.
+``nogo`` also supports a special key, ``_base``, that specifies the same config for all analyzers,
+even ones that aren't explicitly configured. See below for an example of its usage.
 
 Example
 ^^^^^^^
@@ -332,7 +332,7 @@ on a command line driver.
       }
     }
 
-This label referencing this configuration file must be provided as the
+The label referencing this configuration file must be provided as the
 ``config`` attribute value of the ``nogo`` rule.
 
 .. code:: bzl
@@ -417,7 +417,7 @@ Attributes
 | :param:`vet`               | :type:`bool`                | :value:`False`                        |
 +----------------------------+-----------------------------+---------------------------------------+
 | If true, a safe subset of vet checks will be run by nogo (the same subset run                    |
-| by ``go test ``).                                                                                |
+| by ``go test``).                                                                                 |
 +----------------------------+-----------------------------+---------------------------------------+
 
 Example
