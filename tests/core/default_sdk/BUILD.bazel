@@ -1,0 +1,11 @@
+load("//go:def.bzl", "go_test")
+
+go_test(
+    name = "default_sdk_test",
+    srcs = ["default_sdk_test.go"],
+    data = ["//:go.mod"],
+    env = {
+        "GO_MOD": "$(rlocationpath //:go.mod)",
+    },
+    deps = ["//go/runfiles"],
+)
