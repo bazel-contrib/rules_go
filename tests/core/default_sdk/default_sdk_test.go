@@ -32,17 +32,29 @@ func TestDefaultSDKMatchesGoMod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ""
+	// go mod tidy drops the toolchain directive once it is not newer than the
+	// go directive, in which case the go directive names the SDK version.
+	toolchain, goVersion := "", ""
 	for _, line := range strings.Split(string(content), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) == 2 && fields[0] == "toolchain" {
-			want = fields[1]
+		if len(fields) < 2 {
+			continue
+		}
+		switch fields[0] {
+		case "toolchain":
+			toolchain = fields[1]
+		case "go":
+			goVersion = "go" + fields[1]
 		}
 	}
+	want := toolchain
 	if want == "" {
-		t.Fatalf("%s has no toolchain directive", path)
+		want = goVersion
+	}
+	if want == "" {
+		t.Fatalf("%s has neither a toolchain nor a go directive", path)
 	}
 	if got := runtime.Version(); got != want {
-		t.Errorf("the default Go SDK is %s, but go.mod's toolchain directive is %s; update go_sdk.download(name = \"go_default_sdk\") in MODULE.bazel", got, want)
+		t.Errorf("the default Go SDK is %s, but go.mod names %s; update go_sdk.download(name = \"go_default_sdk\") in MODULE.bazel", got, want)
 	}
 }

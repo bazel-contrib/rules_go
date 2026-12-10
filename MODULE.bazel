@@ -38,7 +38,8 @@ go_sdk = use_extension("//go:extensions.bzl", "go_sdk")
 # See https://github.com/bazel-contrib/rules_go/blob/master/go/toolchains.rst
 # The version is spelled out instead of read with go_sdk.from_file so that evaluating the go_sdk
 # extension reads no file from this repository: with --experimental_remote_repo_contents_cache, that
-# read materializes the whole repository. //tests/core/default_sdk keeps it equal to go.mod's toolchain.
+# read materializes the whole repository. //tests/core/default_sdk keeps it equal to the version
+# that go.mod's toolchain directive, or else its go directive, names.
 go_sdk.download(
     name = "go_default_sdk",
     version = "1.26.7",
