@@ -574,6 +574,29 @@ def _sources_use_cgo(attr, go_infos):
         return True
     return _go_infos_use_cgo(getattr(attr, "embed", [])) or _go_infos_use_cgo(go_infos)
 
+# Extensions of the sources that only the C/C++ toolchain can compile. Assembly is
+# missing as compilepkg passes it to the Go assembler when cgo is disabled.
+_C_COMPILED_EXTENSIONS = {
+    "C": None,
+    "c": None,
+    "cc": None,
+    "cpp": None,
+    "cxx": None,
+    "m": None,
+    "mm": None,
+}
+
+def _has_c_compiled_srcs(attr):
+    """Returns whether attr or its embeds have sources only the C/C++ toolchain can compile."""
+    files = [f for t in getattr(attr, "srcs", []) for f in as_iterable(t.files)]
+    for embed in getattr(attr, "embed", []):
+        if GoInfo in embed:
+            files += list(embed[GoInfo].srcs)
+    for f in files:
+        if f.extension in _C_COMPILED_EXTENSIONS:
+            return True
+    return False
+
 def maybe_needs_cc_toolchain(attr, go_infos = []):
     """Returns whether this rule's own sources may use the C/C++ toolchain."""
     return _sources_use_cgo(attr, go_infos)
@@ -671,6 +694,21 @@ def go_context(
             "Define this rule with go_rule(...) instead of rule(...): " +
             "load(\"@io_bazel_rules_go//go:def.bzl\", \"go_context\", \"go_rule\")."
         ).format(ctx.label))
+
+    # With an unsupported compiler, cgo_context_data_impl returns None and the target builds in
+    # pure mode, which silently drops its C/C++/ObjC sources. Only fail for those: Go files that
+    # import "C" may have pure Go counterparts selected by build constraints (cgo = True is often
+    # set for a whole package because one file uses cgo on some OS), and cdeps and C options are
+    # only consumed by such files.
+    if (cgo_context_info == None and not cgo_disabled and
+        CPP_TOOLCHAIN_TYPE in ctx.toolchains and _sources_use_cgo(attr, []) and
+        _has_c_compiled_srcs(attr)):
+        cc_toolchain = find_cc_toolchain(ctx, mandatory = False)
+        if cc_toolchain and cc_toolchain.compiler in _UNSUPPORTED_C_COMPILERS:
+            fail((
+                "{} has C/C++/ObjC sources, but the C++ toolchain compiler '{}' is not supported by cgo. " +
+                "Select a gcc or clang toolchain, or set pure = \"on\" and remove the C/C++/ObjC sources."
+            ).format(ctx.label, cc_toolchain.compiler))
 
     cgo_available = cgo_context_info != None
 
