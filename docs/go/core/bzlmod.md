@@ -65,11 +65,13 @@ As long as you specify the `version` of an SDK, it will be downloaded lazily, th
 The usual rules of [toolchain resolution](https://bazel.build/extending/toolchains#toolchain-resolution) apply, with SDKs registered in the root module taking precedence over the default SDKs provided by rules_go.
 
 Only the root module and rules_go register SDKs.
-`go_sdk` ignores the `download`, `from_file` and `wrap` tags of all other modules, as every registered SDK adds a toolchain per target platform that Bazel analyzes in each configuration that runs toolchain resolution.
+`go_sdk` doesn't register the SDKs that the `download`, `from_file` and `wrap` tags of all other modules request, as every registered SDK adds a toolchain per target platform that Bazel analyzes in each configuration that runs toolchain resolution.
+The repositories of these SDKs are still created, so modules can keep referencing them with `use_repo`.
 rules_go's default SDKs are only registered for exec platforms that no SDK of the root module covers.
 A tag without `goos` and `goarch` covers the host platform, and a `download` tag with a `version` or a `from_file` tag also covers the common remote execution platforms.
+On those exec platforms, rules_go's default SDK can't be selected with `--@rules_go//go/toolchain:sdk_name=go_default_sdk`, `--@rules_go//go/toolchain:sdk_version` or `go_cross_binary(sdk_version = ...)` unless an SDK of the root module provides that version.
 This matches the [toolchain registration rules proposed for Bazel](https://github.com/bazelbuild/bazel/discussions/32428).
-If you rely on SDKs registered by dependencies, for example to select them with `go_cross_binary`, register them in the root module or restore the previous behavior with:
+If you rely on SDKs registered by dependencies or on selecting rules_go's default SDK, for example with `go_cross_binary`, register them in the root module or restore the previous behavior with:
 
 ```starlark
 go_sdk.legacy_register_non_root_sdks()

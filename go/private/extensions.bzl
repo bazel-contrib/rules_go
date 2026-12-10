@@ -134,7 +134,7 @@ _wrap_tag = tag_class(
 _legacy_register_non_root_sdks_tag = tag_class(
     doc = """Also register the SDKs that modules other than the root module and rules_go request, and register all of rules_go's default SDKs.
 
-By default, `go_sdk` ignores the `download`, `from_file` and `wrap` tags of modules other than the root module and rules_go, and registers rules_go's default SDKs only for exec platforms that no SDK of the root module covers. This tag restores the previous behavior. Only honored in the root module.""",
+By default, `go_sdk` doesn't register the SDKs that the `download`, `from_file` and `wrap` tags of modules other than the root module and rules_go request, although it still creates their repositories, and registers rules_go's default SDKs only for exec platforms that no SDK of the root module covers. This tag restores the previous behavior. Only honored in the root module.""",
 )
 
 _from_file_tag = tag_class(
@@ -264,9 +264,11 @@ def _go_sdk_impl(ctx):
         # Only the root module and rules_go, which provides the default SDKs, get to register SDKs.
         # This matches the toolchain registration rules proposed in
         # https://github.com/bazelbuild/bazel/discussions/32428 and keeps SDKs that dependencies
-        # request from adding toolchains that every configuration has to analyze.
-        if not legacy_register_non_root_sdks and not module.is_root and module.name != "rules_go":
-            continue
+        # request from adding toolchains that every configuration has to analyze. The SDK
+        # repositories of other modules are still created as they may use_repo them, but their
+        # toolchains go to a list that is discarded and they are not considered host-compatible.
+        registers_sdks = legacy_register_non_root_sdks or module.is_root or module.name == "rules_go"
+        module_toolchains = toolchains if registers_sdks else []
 
         # Apply wrapped toolchains first to override specific platforms from the
         # default toolchain or any downloads.
@@ -285,7 +287,7 @@ def _go_sdk_impl(ctx):
                 experiments = wrap_tag.experiments,
                 gofips140 = wrap_tag.gofips140,
             )
-            toolchains.append(struct(
+            module_toolchains.append(struct(
                 root = module.is_root,
                 goos = wrap_tag.goos,
                 goarch = wrap_tag.goarch,
@@ -293,7 +295,7 @@ def _go_sdk_impl(ctx):
                 sdk_type = "remote",
                 sdk_version = wrap_tag.version,
             ))
-            if (not wrap_tag.goos or wrap_tag.goos == host_detected_goos) and (not wrap_tag.goarch or wrap_tag.goarch == host_detected_goarch):
+            if registers_sdks and (not wrap_tag.goos or wrap_tag.goos == host_detected_goos) and (not wrap_tag.goarch or wrap_tag.goarch == host_detected_goarch):
                 first_host_compatible_toolchain = first_host_compatible_toolchain or "@{}//:host_compatible_root_file".format(name)
 
         additional_download_tags = []
@@ -356,10 +358,10 @@ def _go_sdk_impl(ctx):
                 download_tag = download_tag,
             )
 
-            if (not download_tag.goos or download_tag.goos == host_detected_goos) and (not download_tag.goarch or download_tag.goarch == host_detected_goarch):
+            if registers_sdks and (not download_tag.goos or download_tag.goos == host_detected_goos) and (not download_tag.goarch or download_tag.goarch == host_detected_goarch):
                 first_host_compatible_toolchain = first_host_compatible_toolchain or "@{}//:host_compatible_root_file".format(name)
 
-            toolchains.append(struct(
+            module_toolchains.append(struct(
                 root = module.is_root,
                 goos = download_tag.goos,
                 goarch = download_tag.goarch,
@@ -397,7 +399,7 @@ def _go_sdk_impl(ctx):
                         download_tag = download_tag,
                     )
 
-                    toolchains.append(struct(
+                    module_toolchains.append(struct(
                         root = module.is_root,
                         goos = goos,
                         goarch = goarch,
@@ -426,7 +428,7 @@ def _go_sdk_impl(ctx):
                 gofips140 = host_tag.gofips140,
             )
 
-            toolchains.append(struct(
+            module_toolchains.append(struct(
                 root = module.is_root,
                 goos = "",
                 goarch = "",
