@@ -249,6 +249,14 @@ diagnostics unless they are severe enough to warrant stopping the build.
 Pass labels for these targets to the ``deps`` attribute of your `nogo`_ target,
 as described in the `Setup`_ section.
 
+Registering analyzer suites
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use ``analyzer_suites`` for Go libraries that export a slice of analyzers
+as ``[]*analysis.Analyzer``. Map each library label to the name of its
+exported slice. The members run as individual analyzers and use their
+own names for configuration and ``nolint`` directives.
+
 Configuring analyzers
 ~~~~~~~~~~~~~~~~~~~~~
 

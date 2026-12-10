@@ -22,11 +22,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/token"
 	"io/ioutil"
-	"math"
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"text/template"
 )
 
@@ -44,11 +45,32 @@ import (
 	"golang.org/x/tools/go/analysis"
 )
 
-var analyzers = []*analysis.Analyzer{
+var analyzers = func() []*analysis.Analyzer {
+	seen := make(map[*analysis.Analyzer]struct{})
+	// Keep first-registration order for validation and traversal of the roots.
+	var ordered []*analysis.Analyzer
+	add := func(analyzers ...*analysis.Analyzer) {
+		for _, analyzer := range analyzers {
+			if _, ok := seen[analyzer]; !ok {
+				seen[analyzer] = struct{}{}
+				ordered = append(ordered, analyzer)
+			}
+		}
+	}
+	add(
 {{- range $import := .Imports}}
-	{{$import.Name}}.Analyzer,
+{{- if not $import.Suite}}
+		{{$import.Name}}.Analyzer,
 {{- end}}
-}
+{{- end}}
+	)
+{{- range $import := .Imports}}
+{{- if $import.Suite}}
+	add({{$import.Name}}.{{$import.Suite}}...)
+{{- end}}
+{{- end}}
+	return ordered
+}()
 
 // configs maps analysis names to configurations.
 var configs = map[string]config{
@@ -89,10 +111,11 @@ const debugMode = {{ .Debug }}
 `
 
 func genNogoMain(args []string) error {
-	analyzerImportPaths := multiFlag{}
+	var analyzerImportPaths, analyzerSuites multiFlag
 	flags := flag.NewFlagSet("generate_nogo_main", flag.ExitOnError)
 	out := flags.String("output", "", "output file to write (defaults to stdout)")
 	flags.Var(&analyzerImportPaths, "analyzer_importpath", "import path of an analyzer library")
+	flags.Var(&analyzerSuites, "analyzer_suite", "import path and exported analyzer slice, separated by =")
 	configFile := flags.String("config", "", "nogo config file")
 	debug := flags.Bool("debug", false, "enable debug mode")
 	if err := flags.Parse(args); err != nil {
@@ -120,19 +143,25 @@ func genNogoMain(args []string) error {
 	}
 
 	type Import struct {
-		Path, Name string
+		Path, Name, Suite string
 	}
-	// Create unique name for each imported analyzer.
-	suffix := 1
-	imports := make([]Import, 0, len(analyzerImportPaths))
-	for _, path := range analyzerImportPaths {
+	imports := make([]Import, 0, len(analyzerImportPaths)+len(analyzerSuites))
+	addImport := func(path, suite string) {
 		imports = append(imports, Import{
-			Path: path,
-			Name: "analyzer" + strconv.Itoa(suffix)})
-		if suffix == math.MaxInt32 {
-			return fmt.Errorf("cannot generate more than %d analyzers", suffix)
+			Path:  path,
+			Name:  "analyzer" + strconv.Itoa(len(imports)+1),
+			Suite: suite,
+		})
+	}
+	for _, path := range analyzerImportPaths {
+		addImport(path, "")
+	}
+	for _, spec := range analyzerSuites {
+		path, suite, ok := strings.Cut(spec, "=")
+		if !ok || !token.IsIdentifier(suite) || !token.IsExported(suite) {
+			return fmt.Errorf("invalid analyzer suite %q: expected importpath=ExportedName", spec)
 		}
-		suffix++
+		addImport(path, suite)
 	}
 	data := struct {
 		Imports    []Import
@@ -140,9 +169,9 @@ func genNogoMain(args []string) error {
 		NeedRegexp bool
 		Debug      bool
 	}{
-		Imports: imports,
-		Configs: config,
-		Debug:   *debug,
+		Imports:   imports,
+		Configs:   config,
+		Debug:     *debug,
 	}
 	for _, c := range config {
 		if len(c.OnlyFiles) > 0 || len(c.ExcludeFiles) > 0 {

@@ -33,7 +33,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_tool_library", "nogo")
 nogo(
     name = "nogo",
     vet = True,
-    deps = ["@org_golang_x_tools//go/analysis/passes/nilness"],
+    analyzer_suites = {":suite": "Suite"},
     visibility = ["//visibility:public"],
 )
 
@@ -78,6 +78,29 @@ go_library(
 		srcs = ["large_block.go"],
 		importpath = "test",
 )
+go_library(
+    name = "suite",
+    srcs = ["suite.go"],
+    importpath = "test/suite",
+    deps = [
+        "@org_golang_x_tools//go/analysis",
+        "@org_golang_x_tools//go/analysis/passes/nilness",
+        "@org_golang_x_tools//go/analysis/passes/printf",
+    ],
+)
+
+-- suite.go --
+package suite
+
+import (
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/nilness"
+	"golang.org/x/tools/go/analysis/passes/printf"
+)
+
+// The vet preset also registers printf directly.
+var Suite = []*analysis.Analyzer{nilness.Analyzer, printf.Analyzer}
+
 -- inline.go --
 package test
 
