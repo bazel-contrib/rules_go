@@ -35,9 +35,6 @@ package main
 
 
 import (
-{{- if .NeedRegexp }}
-	"regexp"
-{{- end}}
 {{- range $import := .Imports}}
 	{{$import.Name}} "{{$import.Path}}"
 {{- end}}
@@ -62,22 +59,22 @@ var configs = map[string]config{
 		},
 		{{- end -}}
 		{{- if $config.OnlyFiles}}
-		onlyFiles: []*regexp.Regexp{
+		onlyFiles: []*lazyRegexp{
 			{{- range $path, $comment := $config.OnlyFiles}}
 			{{- if $comment}}
 			// {{$comment}}
 			{{end -}}
-			{{printf "regexp.MustCompile(%q)" $path}},
+			{{printf "{pattern: %q}" $path}},
 			{{- end}}
 		},
 		{{- end -}}
 		{{- if $config.ExcludeFiles}}
-		excludeFiles: []*regexp.Regexp{
+		excludeFiles: []*lazyRegexp{
 			{{- range $path, $comment := $config.ExcludeFiles}}
 			{{- if $comment}}
 			// {{$comment}}
 			{{end -}}
-			{{printf "regexp.MustCompile(%q)" $path}},
+			{{printf "{pattern: %q}" $path}},
 			{{- end}}
 		},
 		{{- end}}
@@ -135,20 +132,13 @@ func genNogoMain(args []string) error {
 		suffix++
 	}
 	data := struct {
-		Imports    []Import
-		Configs    Configs
-		NeedRegexp bool
-		Debug      bool
+		Imports []Import
+		Configs Configs
+		Debug   bool
 	}{
 		Imports: imports,
 		Configs: config,
 		Debug:   *debug,
-	}
-	for _, c := range config {
-		if len(c.OnlyFiles) > 0 || len(c.ExcludeFiles) > 0 {
-			data.NeedRegexp = true
-			break
-		}
 	}
 
 	tpl := template.Must(template.New("source").Parse(nogoMainTpl))
