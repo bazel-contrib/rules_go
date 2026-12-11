@@ -13,6 +13,10 @@
 # limitations under the License.
 
 load(
+    "@bazel_skylib//lib:structs.bzl",
+    "structs",
+)
+load(
     "//go/private:common.bzl",
     "has_instrumented_package",
 )
@@ -40,6 +44,22 @@ load(
     "//go/private/rules:cgo.bzl",
     "cgo_configure",
 )
+
+def _is_compatible_dep_mode(dep_mode, mode):
+    """Returns whether an archive built in dep_mode can be a direct dependency of one built in mode.
+
+    The modes have to agree in everything but tags, of which the dependency may
+    have a subset. This permits transitions that drop tags from libraries whose
+    transitive closure doesn't read them, so that these libraries aren't built
+    once for every set of tags their dependents use.
+    """
+    if dep_mode == mode:
+        return True
+    dep_fields = structs.to_dict(dep_mode)
+    fields = structs.to_dict(mode)
+    dep_tags = dep_fields.pop("tags")
+    tags = fields.pop("tags")
+    return dep_fields == fields and all([tag in tags for tag in dep_tags])
 
 def emit_archive(go, source = None, _recompile_suffix = "", recompile_internal_deps = None, is_external_pkg = False):
     """See go/toolchains.rst#archive for full documentation."""
@@ -88,8 +108,14 @@ def emit_archive(go, source = None, _recompile_suffix = "", recompile_internal_d
     files = []
     for a in direct:
         files.append(a.runfiles)
-        if a.source.mode != go.mode:
-            fail("Archive mode does not match {} is {} expected {}".format(a.data.label, mode_string(a.source.mode), mode_string(go.mode)))
+        if not _is_compatible_dep_mode(a.source.mode, go.mode):
+            fail("Archive mode does not match {} is {} with tags {} expected {} with a subset of tags {}".format(
+                a.data.label,
+                mode_string(a.source.mode),
+                a.source.mode.tags,
+                mode_string(go.mode),
+                go.mode.tags,
+            ))
     runfiles = source.runfiles.merge_all(files)
 
     importmap = "main" if source.is_main else source.importmap
