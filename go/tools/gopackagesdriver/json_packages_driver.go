@@ -25,6 +25,10 @@ type JSONPackagesDriver struct {
 }
 
 func NewJSONPackagesDriver(jsonFiles []string, prf PathResolverFunc, overlays map[string][]byte) (*JSONPackagesDriver, error) {
+	return newJSONPackagesDriver(jsonFiles, prf, overlays, false)
+}
+
+func newJSONPackagesDriver(jsonFiles []string, prf PathResolverFunc, overlays map[string][]byte, offline bool) (*JSONPackagesDriver, error) {
 	jpd := &JSONPackagesDriver{
 		registry: NewPackageRegistry(),
 	}
@@ -37,9 +41,15 @@ func NewJSONPackagesDriver(jsonFiles []string, prf PathResolverFunc, overlays ma
 		}
 	}
 
-	if err := jpd.registry.ResolvePaths(prf); err != nil {
-		return nil, fmt.Errorf("unable to resolve paths: %w", err)
+	jpd.registry.resolvePaths(prf)
+	var tagOverlays map[string][]byte
+	if offline {
+		if err := verifyPackageFiles(jpd.registry, overlays); err != nil {
+			return nil, err
+		}
+		tagOverlays = overlays
 	}
+	jpd.registry.filterFilesForBuildTags(tagOverlays)
 
 	if err := jpd.registry.ResolveImports(overlays); err != nil {
 		return nil, fmt.Errorf("unable to resolve imports: %w", err)
@@ -53,6 +63,20 @@ func (b *JSONPackagesDriver) GetResponse(labels []string) *packages.DriverRespon
 
 	return &packages.DriverResponse{
 		NotHandled: false,
+		Roots:      rootPkgs,
+		Packages:   paks,
+	}
+}
+
+// GetResponseFromIDs builds a driver response from package IDs already known
+// to be canonical (e.g. from .pkg.json), without Bazel version label rewriting.
+func (b *JSONPackagesDriver) GetResponseFromIDs(ids []string, includeTests bool) *packages.DriverResponse {
+	rootPkgs, paks := b.registry.MatchCanonicalIDs(ids, includeTests)
+
+	return &packages.DriverResponse{
+		NotHandled: false,
+		Compiler:   buildContext.Compiler,
+		Arch:       buildContext.GOARCH,
 		Roots:      rootPkgs,
 		Packages:   paks,
 	}
