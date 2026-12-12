@@ -100,7 +100,7 @@ def _go_download_sdk_impl(ctx):
                 if not pv or _version_is_prerelease(pv):
                     # skip parse errors and pre-release versions
                     continue
-                if not highest_version or _version_less(highest_version, pv):
+                if not highest_version or version_less(highest_version, pv):
                     highest_version = pv
             if not highest_version:
                 fail("did not find any Go versions in https://go.dev/dl/?mode=json")
@@ -765,7 +765,8 @@ def parse_version(version):
 def _version_is_prerelease(v):
     return len(v) > 3
 
-def _version_less(a, b):
+def version_less(a, b):
+    """Returns whether the version tuple a, as returned by parse_version, is lower than b."""
     if a[:3] < b[:3]:
         return True
     if a[:3] > b[:3]:
@@ -808,7 +809,7 @@ def go_register_toolchains(version = None, nogo = None, go_version = None, exper
             pv = parse_version(version)
             if not pv:
                 fail('go_register_toolchains: version must be a string like "1.20.1" or "host"')
-            if _version_less(pv, MIN_SUPPORTED_VERSION):
+            if version_less(pv, MIN_SUPPORTED_VERSION):
                 print("DEPRECATED: Go versions before {} are not supported and may not work".format(_version_string(MIN_SUPPORTED_VERSION)))
             go_download_sdk(
                 name = "go_sdk",
