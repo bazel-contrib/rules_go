@@ -405,7 +405,8 @@ def new_go_info(
         _generated_cover_srcs = [],
         pathtype = None,
         deps = None,
-        verify_resolver_deps = False):
+        verify_resolver_deps = False,
+        _godebug_directives = False):
     if not importpath:
         importpath = go.importpath
         importmap = go.importmap
@@ -461,6 +462,7 @@ def new_go_info(
         "clinkopts": _expand_opts(go, "clinkopts", getattr(attr, "clinkopts", [])),
         "pgoprofile": getattr(attr, "pgoprofile", None),
         "_package_metadata": package_metadata,
+        "_godebug_directives": _godebug_directives,
     }
 
     for e in getattr(attr, "embed", []):

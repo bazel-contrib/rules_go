@@ -27,6 +27,7 @@ load(
     "LINKMODE_C_SHARED",
     "LINKMODE_NORMAL",
     "LINKMODE_PLUGIN",
+    "LINKMODE_SHARED",
     "extld_from_cc_toolchain",
     "extldflags_from_cc_toolchain",
 )
@@ -59,7 +60,8 @@ def emit_link(
         info_file = None,
         exec_group = None,
         buildinfo_main_package_path = None,
-        buildinfo_module_metadata = None):
+        buildinfo_module_metadata = None,
+        _godebug_directives = None):
     """See go/toolchains.rst#link for full documentation."""
 
     if archive == None:
@@ -214,15 +216,24 @@ def emit_link(
         builder_args.add("-main_module_metadata", buildinfo_module_metadata)
     builder_args.add("-p", archive.data.importmap)
 
-    # The root module's go.mod sets the default GODEBUG of every binary, as the main module's does
-    # with the go command, but the SDK that links the binary knows which settings changed after its
-    # go version.
+    # Like the go command, which does so for every main package, set the default GODEBUG from the
+    # main module's go.mod or go.work file (the root module's go_sdk.from_file) and the //go:debug
+    # directives of the main package, or of the package under test and its test files. The SDK
+    # that links the binary knows which settings exist and which changed after the go version.
+    # SDKs before Go 1.21 have no such table and no GODEBUG defaults.
     godebug_inputs = []
-    if go.godebug and go.godebug.go_version and go.sdk.godebugs_table:
+    if go.sdk.godebugs_table and go.mode.linkmode != LINKMODE_SHARED:
+        if _godebug_directives == None:
+            _godebug_directives = [getattr(archive.data, "_godebug_directives", None)]
         godebug_inputs.append(go.sdk.godebugs_table)
         builder_args.add("-godebug_table", go.sdk.godebugs_table)
-        builder_args.add("-godebug_go_version", go.godebug.go_version)
-        builder_args.add_all(go.godebug.godebugs, before_each = "-godebug")
+        if go.godebug and go.godebug.go_version:
+            builder_args.add("-godebug_go_version", go.godebug.go_version)
+            builder_args.add_all(go.godebug.godebugs, before_each = "-godebug")
+        for directives in _godebug_directives:
+            if directives:
+                godebug_inputs.append(directives)
+                builder_args.add("-godebug_directives", directives)
     tool_args.add_all(gc_linkopts)
     tool_args.add_all(go.toolchain.flags.link)
 

@@ -188,6 +188,7 @@ def _go_binary_impl(ctx):
         deps = [dep[GoArchive] for dep in deps],
         importable = False,
         is_main = is_main,
+        _godebug_directives = True,
     )
     name = ctx.attr.basename
     if not name:
