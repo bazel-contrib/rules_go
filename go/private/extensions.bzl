@@ -14,7 +14,7 @@
 
 load("//go/private:go_mod.bzl", "version_from_go_mod", "version_from_go_work")
 load("//go/private:nogo.bzl", "DEFAULT_NOGO", "NOGO_DEFAULT_EXCLUDES", "NOGO_DEFAULT_INCLUDES", "go_register_nogo")
-load("//go/private:sdk.bzl", "GOFIPS140_DOC", "detect_host_platform", "fetch_sdks_by_version", "go_download_sdk_rule", "go_host_sdk_rule", "go_multiple_toolchains", "go_wrap_sdk_rule")
+load("//go/private:sdk.bzl", "GOFIPS140_DOC", "detect_host_platform", "fetch_sdks_by_version", "go_download_sdk_rule", "go_host_sdk_rule", "go_multiple_toolchains", "go_wrap_sdk_rule", "parse_version", "version_less")
 
 def host_compatible_toolchain_impl(ctx):
     ctx.file("BUILD.bazel")
@@ -134,7 +134,7 @@ _wrap_tag = tag_class(
 _legacy_sdk_registration_tag = tag_class(
     doc = """Register SDKs as rules_go did before this tag was added. Only honored in the root module.
 
-By default, `go_sdk` ignores the `download`, `from_file` and `wrap` tags of modules other than the root module and rules_go, doesn't register rules_go's default SDKs if the root module registers any SDK, and registers the SDKs of a module in the order in which their tags appear. With this tag, the SDKs of all modules and rules_go's default SDKs are registered, and the SDKs of a module are registered by tag class, in the order `wrap`, `from_file`, `download` and `host`.""",
+By default, only the root module and rules_go register SDKs. rules_go's default SDKs are only registered if the root module doesn't register any SDK, and then use the highest Go version that rules_go and the `download` and `from_file` tags of all other modules request. The SDKs of a module are registered in the order in which their tags appear. With this tag, the SDKs of all modules and rules_go's default SDKs are registered with the versions their tags specify, and the SDKs of a module are registered by tag class, in the order `wrap`, `from_file`, `download` and `host`.""",
 )
 
 _from_file_tag = tag_class(
@@ -246,12 +246,22 @@ def _go_sdk_impl(ctx):
         module.is_root and module.tags.legacy_sdk_registration
         for module in ctx.modules
     ])
+    root_registers_sdks = any([
+        module.is_root and (module.tags.wrap or module.tags.from_file or module.tags.download or module.tags.host)
+        for module in ctx.modules
+    ])
+
+    # Only the root module and rules_go, which provides the default SDKs, get to register SDKs. This
+    # matches the toolchain registration rules proposed in
+    # https://github.com/bazelbuild/bazel/discussions/32428 and keeps SDKs that dependencies request
+    # from adding toolchains that every configuration has to analyze. Instead, the Go versions that
+    # dependencies request are minimum versions for the default SDKs, just like the go command
+    # selects the highest Go version that any module in the build requires.
+    default_sdk_min_version = None
+    if not legacy_sdk_registration and not root_registers_sdks:
+        default_sdk_min_version = _min_version_requested_by_deps(ctx)
 
     for module in ctx.modules:
-        # Only the root module and rules_go, which provides the default SDKs, get to register SDKs.
-        # This matches the toolchain registration rules proposed in
-        # https://github.com/bazelbuild/bazel/discussions/32428 and keeps SDKs that dependencies
-        # request from adding toolchains that every configuration has to analyze.
         if not legacy_sdk_registration and not module.is_root and module.name != "rules_go":
             continue
 
@@ -284,14 +294,7 @@ def _go_sdk_impl(ctx):
 
         # If the module suggests to read the toolchain version from a `go.mod` or `go.work` file, use that.
         for index, from_file_tag in enumerate(module.tags.from_file):
-            if from_file_tag.go_mod and from_file_tag.go_work:
-                fail("go_sdk.from_file: either go_mod or go_work must be specified, but not both")
-            elif from_file_tag.go_mod:
-                version = version_from_go_mod(ctx, from_file_tag.go_mod)
-            elif from_file_tag.go_work:
-                version = version_from_go_work(ctx, from_file_tag.go_work)
-            else:
-                fail("go_sdk.from_file: either go_mod or go_work must be specified")
+            version = _version_from_file(ctx, from_file_tag)
 
             # Synthesize a `download` tag so we can reuse the selection logic below.
             download_tag = {
@@ -321,6 +324,12 @@ def _go_sdk_impl(ctx):
             if (not module.is_root and not module.name == "rules_go") and download_tag.name:
                 fail("go_sdk.download: name must not be specified in non-root module " + module.name)
 
+            version = download_tag.version
+            if default_sdk_min_version and not module.is_root and module.name == "rules_go" and version and (
+                version_less(parse_version(version), default_sdk_min_version.parsed)
+            ):
+                version = default_sdk_min_version.version
+
             name = download_tag.name or _default_go_sdk_name(
                 module = module,
                 multi_version = multi_version_module[module.name],
@@ -335,6 +344,7 @@ def _go_sdk_impl(ctx):
                 name = name,
                 goos = download_tag.goos,
                 goarch = download_tag.goarch,
+                version = version,
                 download_tag = download_tag,
             )
 
@@ -344,13 +354,13 @@ def _go_sdk_impl(ctx):
                 goarch = download_tag.goarch,
                 sdk_repo = name,
                 sdk_type = "remote",
-                sdk_version = download_tag.version,
+                sdk_version = version,
                 sort_key = sort_key,
             ))
 
             # Additionally register SDKs for all common execution platforms, but only if the user
             # specified a version to prevent eager fetches.
-            if download_tag.version and not download_tag.goos and not download_tag.goarch:
+            if version and not download_tag.goos and not download_tag.goarch:
                 for goos, goarch in _COMMON_EXEC_PLATFORMS:
                     if goos == host_detected_goos and goarch == host_detected_goarch:
                         # We already added the host-compatible toolchain above.
@@ -374,6 +384,7 @@ def _go_sdk_impl(ctx):
                         name = default_name,
                         goos = goos,
                         goarch = goarch,
+                        version = version,
                         download_tag = download_tag,
                     )
 
@@ -383,7 +394,7 @@ def _go_sdk_impl(ctx):
                         goarch = goarch,
                         sdk_repo = default_name,
                         sdk_type = "remote",
-                        sdk_version = download_tag.version,
+                        sdk_version = version,
                         sort_key = sort_key,
                     ))
 
@@ -431,7 +442,7 @@ def _go_sdk_impl(ctx):
             first_host_compatible_toolchain = "@{}//:host_compatible_root_file".format(toolchain.sdk_repo)
             break
     host_compatible_toolchain(name = "go_host_compatible_sdk_label", toolchain = first_host_compatible_toolchain)
-    if not legacy_sdk_registration and any([toolchain.root for toolchain in toolchains]):
+    if not legacy_sdk_registration and root_registers_sdks:
         # The SDKs of the root module replace rules_go's default SDKs. The repositories of the
         # default SDKs are still created as they may be referenced by name, e.g. @go_default_sdk.
         toolchains = [toolchain for toolchain in toolchains if toolchain.root]
@@ -475,6 +486,46 @@ def _check_nogo_scope(scope, nogo_tag):
             nogo_tag,
         )
 
+def _version_from_file(ctx, from_file_tag, use_toolchain_directive = True):
+    if from_file_tag.go_mod and from_file_tag.go_work:
+        fail("go_sdk.from_file: either go_mod or go_work must be specified, but not both")
+    elif from_file_tag.go_mod:
+        return version_from_go_mod(ctx, from_file_tag.go_mod, use_toolchain_directive = use_toolchain_directive)
+    elif from_file_tag.go_work:
+        return version_from_go_work(ctx, from_file_tag.go_work, use_toolchain_directive = use_toolchain_directive)
+    else:
+        fail("go_sdk.from_file: either go_mod or go_work must be specified")
+
+def _min_version_requested_by_deps(ctx):
+    """Returns the highest Go version requested by modules other than the root module and rules_go.
+
+    The result is a struct with the version string and its parsed form, or None if no such module
+    requests a version.
+    """
+    min_version = None
+    for module in ctx.modules:
+        if module.is_root or module.name == "rules_go":
+            continue
+
+        # Like the go command, only consider the go directive of dependencies: a toolchain directive
+        # merely expresses a preference of the module's own developers.
+        versions = [
+            _version_from_file(ctx, from_file_tag, use_toolchain_directive = False)
+            for from_file_tag in module.tags.from_file
+        ]
+        versions.extend([download_tag.version for download_tag in module.tags.download if download_tag.version])
+        for version in versions:
+            parsed = parse_version(version)
+            if parsed == None:
+                fail("go_sdk: invalid Go version '{}' requested by module {}".format(version, module.name))
+            if len(parsed) == 3 and parsed[:2] >= (1, 21):
+                # Starting with Go 1.21, "1.N" is a language version and the first release of it is
+                # "1.N.0". Only the latter can be downloaded.
+                version = "{}.{}.{}".format(*parsed)
+            if not min_version or version_less(min_version.parsed, parsed):
+                min_version = struct(version = version, parsed = parsed)
+    return min_version
+
 def _tag_sort_key(ctx, tag):
     if hasattr(ctx, "tag_sort_key"):
         return ctx.tag_sort_key(tag)
@@ -512,8 +563,7 @@ def _left_pad_zero(index, length):
         fail("index must be non-negative")
     return ("0" * length + str(index))[-length:]
 
-def _download_sdk(*, get_sdks_by_version, name, goos, goarch, download_tag):
-    version = download_tag.version
+def _download_sdk(*, get_sdks_by_version, name, goos, goarch, version, download_tag):
     sdks = download_tag.sdks
     if version and not sdks:
         sdks = get_sdks_by_version(version)
@@ -528,7 +578,7 @@ def _download_sdk(*, get_sdks_by_version, name, goos, goarch, download_tag):
         patches = download_tag.patches,
         patch_strip = download_tag.patch_strip,
         urls = download_tag.urls,
-        version = download_tag.version,
+        version = version,
         strip_prefix = download_tag.strip_prefix,
         experimental_build_compiler_from_source = download_tag.experimental_build_compiler_from_source,
     )

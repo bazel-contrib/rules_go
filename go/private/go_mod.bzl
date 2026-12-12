@@ -12,33 +12,39 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-def version_from_go_mod(module_ctx, go_mod_label):
+def version_from_go_mod(module_ctx, go_mod_label, use_toolchain_directive = True):
     """Returns a version string from a go.mod file.
 
     Args:
        module_ctx: a https://bazel.build/rules/lib/module_ctx object passed
             from the MODULE.bazel call.
        go_mod_label: a Label for a `go.mod` file.
+       use_toolchain_directive: whether a toolchain directive takes precedence
+            over the go directive. If False, the version is the minimum Go
+            version required by the go directive.
 
     Returns:
       a string containing the version of the Go SDK defined in go.mod
     """
-    return _version_from_go_file(module_ctx, go_mod_label, "go.mod", "1.20")
+    return _version_from_go_file(module_ctx, go_mod_label, "go.mod", "1.20", use_toolchain_directive)
 
-def version_from_go_work(module_ctx, go_work_label):
+def version_from_go_work(module_ctx, go_work_label, use_toolchain_directive = True):
     """Returns a version string from a go.work file.
 
     Args:
        module_ctx: a https://bazel.build/rules/lib/module_ctx object passed
             from the MODULE.bazel call.
        go_work_label: a Label for a `go.work` file.
+       use_toolchain_directive: whether a toolchain directive takes precedence
+            over the go directive. If False, the version is the minimum Go
+            version required by the go directive.
 
     Returns:
       a string containing the version of the Go SDK defined in go.work
     """
-    return _version_from_go_file(module_ctx, go_work_label, "go.work", "1.20")
+    return _version_from_go_file(module_ctx, go_work_label, "go.work", "1.20", use_toolchain_directive)
 
-def _version_from_go_file(module_ctx, file_label, expected_filename, default_version):
+def _version_from_go_file(module_ctx, file_label, expected_filename, default_version, use_toolchain_directive):
     _check_filename(file_label.name, expected_filename)
     file_content = module_ctx.read(file_label)
 
@@ -73,7 +79,7 @@ def _version_from_go_file(module_ctx, file_label, expected_filename, default_ver
                 fail("{}:{}: unexpected token '{}' after ')'".format(file_label, line_no, tokens[1]))
             continue
 
-    version = state["toolchain"]
+    version = state["toolchain"] if use_toolchain_directive else None
     if not version:
         # https://go.dev/doc/toolchain: "a go.mod that says go 1.21.0 with no toolchain line is interpreted as if it had a toolchain go1.21.0 line."
         version = state["go"]
