@@ -49,6 +49,7 @@ def define_sdk_repository_targets(
         go_sdk_root_file,
         package_list_srcs,
         version):
+    godebugs_table = native.glob(["src/internal/godebugs/table.go"], allow_empty = True)
     go_sdk(
         name = "go_sdk",
         srcs = go_sdk_srcs,
@@ -61,6 +62,7 @@ def define_sdk_repository_targets(
         libs = [":libs"],
         package_list = ":package_list",
         fips_package_list = ":fips_packages.txt",
+        godebugs_table = godebugs_table[0] if godebugs_table else None,
         root_file = go_sdk_root_file,
         tools = [":tools"],
         version = version,

@@ -105,6 +105,15 @@ go_test(
 )
 
 go_test(
+    name = "godebug_test",
+    size = "small",
+    srcs = [
+        "godebug.go",
+        "godebug_test.go",
+    ],
+)
+
+go_test(
     name = "nolint_test",
     size = "small",
     srcs = [
@@ -170,6 +179,7 @@ filegroup(
         "flags.go",
         "generate_nogo_main.go",
         "generate_test_main.go",
+        "godebug.go",
         "importcfg.go",
         "link.go",
         "nogo.go",

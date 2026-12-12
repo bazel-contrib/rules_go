@@ -64,6 +64,8 @@ GoSDK = provider(
                          "in the standard library."),
         "fips_package_list": ("A file containing a list of the packages in " +
                               "the GOFIPS140 snapshot, or None."),
+        "godebugs_table": ("The SDK's src/internal/godebugs/table.go, or None " +
+                           "if it doesn't have one."),
         "tools": ("Depset of executable files in the SDK built for " +
                   "the execution platform, excluding the go binary file"),
         "go": "The go binary file",

@@ -66,6 +66,7 @@ load(
     "installsuffix",
     "validate_mode",
 )
+load(":godebug.bzl", "GoGodebugInfo")
 load(
     ":providers.bzl",
     "CgoContextInfo",
@@ -811,6 +812,7 @@ def go_context(
         cgo_tools = cgo_tools,
         nogo = ctx.attr._nogo[DefaultInfo].files_to_run if hasattr(ctx.attr, "_nogo") else None,
         coverdata = go_context_info.coverdata if go_context_info else None,
+        godebug = go_context_info.godebug if go_context_info else None,
         coverage_enabled = ctx.configuration.coverage_enabled,
         coverage_instrumented = ctx.coverage_instrumented(),
         export_stdlib = go_config_info.export_stdlib,
@@ -852,6 +854,7 @@ def _go_context_data_impl(ctx):
     return [
         GoContextInfo(
             coverdata = ctx.attr.coverdata[GoArchive],
+            godebug = ctx.attr.godebug[GoGodebugInfo],
         ),
         ctx.attr.stdlib[GoStdLib],
         ctx.attr.go_config[GoConfigInfo],
@@ -867,6 +870,10 @@ go_context_data = rule(
         "go_config": attr.label(
             mandatory = True,
             providers = [GoConfigInfo],
+        ),
+        "godebug": attr.label(
+            default = "@io_bazel_rules_go_godebug//:godebug",
+            providers = [GoGodebugInfo],
         ),
         "stdlib": attr.label(
             mandatory = True,

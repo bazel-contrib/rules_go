@@ -213,6 +213,16 @@ def emit_link(
     if buildinfo_module_metadata:
         builder_args.add("-main_module_metadata", buildinfo_module_metadata)
     builder_args.add("-p", archive.data.importmap)
+
+    # The root module's go.mod sets the default GODEBUG of every binary, as the main module's does
+    # with the go command, but the SDK that links the binary knows which settings changed after its
+    # go version.
+    godebug_inputs = []
+    if go.godebug and go.godebug.go_version and go.sdk.godebugs_table:
+        godebug_inputs.append(go.sdk.godebugs_table)
+        builder_args.add("-godebug_table", go.sdk.godebugs_table)
+        builder_args.add("-godebug_go_version", go.godebug.go_version)
+        builder_args.add_all(go.godebug.godebugs, before_each = "-godebug")
     tool_args.add_all(gc_linkopts)
     tool_args.add_all(go.toolchain.flags.link)
 
@@ -224,7 +234,7 @@ def emit_link(
         tool_args.add("-s", "-w")
     tool_args.add_joined("-extldflags", extldflags, join_with = " ")
 
-    inputs_direct = stamp_inputs + [go.sdk.package_list]
+    inputs_direct = stamp_inputs + godebug_inputs + [go.sdk.package_list]
     if buildinfo_module_metadata:
         inputs_direct.append(buildinfo_module_metadata)
     if go.coverage_enabled and go.coverdata:
