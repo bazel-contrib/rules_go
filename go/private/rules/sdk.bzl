@@ -40,6 +40,7 @@ def _go_sdk_impl(ctx):
             root_file = ctx.file.root_file,
             package_list = package_list,
             fips_package_list = ctx.file.fips_package_list,
+            godebugs_table = ctx.file.godebugs_table,
             libs = depset(ctx.files.libs),
             headers = depset(ctx.files.headers),
             srcs = depset(ctx.files.srcs),
@@ -82,6 +83,11 @@ go_sdk = rule(
         "fips_package_list": attr.label(
             allow_single_file = True,
             doc = "A text file containing a list of the packages in the GOFIPS140 snapshot.",
+        ),
+        "godebugs_table": attr.label(
+            allow_single_file = True,
+            doc = ("The SDK's src/internal/godebugs/table.go, which lists the GODEBUG " +
+                   "settings and when their defaults changed. Absent before Go 1.21."),
         ),
         "libs": attr.label_list(
             # allow_files is not set to [".a"] because that wouldn't allow

@@ -60,6 +60,26 @@ When using `go_sdk.from_file()`, exactly one of `go_mod` or `go_work` must be sp
 Version extraction follows the same precedence for both file types: the `toolchain` directive takes precedence
 over the `go` directive. If neither directive is present, rules_go selects its minimum supported SDK, Go 1.20.
 
+#### GODEBUG defaults
+
+Go binaries and tests built by rules_go get the same [default GODEBUG](https://go.dev/doc/godebug) as with the go command, which derives it from the go.mod or go.work file of the main module and the `//go:debug` directives of the main package.
+To get this behavior, use `go_sdk.from_file()` in the root module: its file plays the role of the main module's go.mod or go.work file.
+
+* Settings whose default changed after the Go version in the file's `go` directive keep their old behavior.
+  The `toolchain` directive, which selects the SDK, doesn't affect this.
+* The file's `godebug` directives override these defaults.
+* The `//go:debug` directives at the top of the main package's files override both.
+  For a `go_test`, the directives of the package under test, its `_test.go` files and its external test files apply.
+  Directives in other packages are ignored.
+* A `//go:debug default=go1.X` directive or `godebug default=go1.X` line replaces the Go version of the file.
+
+As with the go command, unknown settings, removed settings set to their old value, and a `default` newer than the SDK are build errors, and so are invalid or repeated `//go:debug` directives.
+Every binary is checked against the SDK it is built with.
+
+Only the first `from_file` tag of the root module determines the GODEBUG defaults, and the files of dependencies never do.
+Set `godebug_defaults = False` on a `from_file` tag to skip it.
+If no `from_file` tag of the root module provides the defaults, or with WORKSPACE, binaries are built like with the go command outside of a module (`go run main.go`): no setting keeps its old behavior, but `//go:debug` directives still apply.
+
 You can register multiple Go SDKs and select which one to use on a per-target basis using [`go_cross_binary`](rules.md#go_cross_binary).
 As long as you specify the `version` of an SDK, it will be downloaded lazily, that is, only when it is actually needed during a particular build.
 The usual rules of [toolchain resolution](https://bazel.build/extending/toolchains#toolchain-resolution) apply, with SDKs registered in the root module taking precedence over those registered in dependencies.

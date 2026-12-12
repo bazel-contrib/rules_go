@@ -38,13 +38,51 @@ def version_from_go_work(module_ctx, go_work_label):
     """
     return _version_from_go_file(module_ctx, go_work_label, "go.work", "1.20")
 
+def godebug_from_go_file(module_ctx, file_label):
+    """Returns the inputs of the go command's default GODEBUG from a go.mod or go.work file.
+
+    Args:
+       module_ctx: a https://bazel.build/rules/lib/module_ctx object passed
+            from the MODULE.bazel call.
+       file_label: a Label for a `go.mod` or `go.work` file.
+
+    Returns:
+      a struct with the language version of the `go` directive, which defaults
+      to 1.16 for go.mod and 1.18 for go.work files as with the go command, and
+      the `key=value` strings of the `godebug` directives in file order.
+    """
+    if file_label.name not in ("go.mod", "go.work"):
+        fail("go_sdk.from_file requires a 'go.mod' or 'go.work' file, not '{}'".format(file_label.name))
+    state = _parse_go_file(module_ctx, file_label)
+    for godebug in state["godebug"]:
+        _validate_godebug(file_label, godebug)
+    return struct(
+        go_version = state["go"] or ("1.16" if file_label.name == "go.mod" else "1.18"),
+        godebugs = state["godebug"],
+    )
+
 def _version_from_go_file(module_ctx, file_label, expected_filename, default_version):
     _check_filename(file_label.name, expected_filename)
+    state = _parse_go_file(module_ctx, file_label)
+
+    version = state["toolchain"]
+    if not version:
+        # https://go.dev/doc/toolchain: "a go.mod that says go 1.21.0 with no toolchain line is interpreted as if it had a toolchain go1.21.0 line."
+        version = state["go"]
+    if not version:
+        # The Go language version defaults to 1.16 for go.mod and 1.18 for
+        # go.work, but rules_go cannot select an SDK older than Go 1.20.
+        version = default_version
+
+    return version
+
+def _parse_go_file(module_ctx, file_label):
     file_content = module_ctx.read(file_label)
 
     state = {
         "toolchain": None,
         "go": None,
+        "godebug": [],
     }
 
     current_directive = None
@@ -62,27 +100,27 @@ def _version_from_go_file(module_ctx, file_label, expected_filename, default_ver
                 _validate_toolchain_version(file_label, state, tokens, line_no)
                 state["toolchain"] = tokens[1][len("go"):].strip()
 
-            if tokens[1] == "(":
+            if len(tokens) > 1 and tokens[1] == "(":
                 current_directive = tokens[0]
                 if len(tokens) > 2:
                     fail("{}:{}: unexpected token '{}' after '('".format(file_label, line_no, tokens[2]))
                 continue
+
+            if tokens[0] == "godebug":
+                if len(tokens) != 2:
+                    fail("{}:{}: expected 'godebug key=value'".format(file_label, line_no))
+                state["godebug"].append(tokens[1])
         elif tokens[0] == ")":
             current_directive = None
             if len(tokens) > 1:
                 fail("{}:{}: unexpected token '{}' after ')'".format(file_label, line_no, tokens[1]))
             continue
+        elif current_directive == "godebug":
+            if len(tokens) != 1:
+                fail("{}:{}: expected 'key=value' in godebug block".format(file_label, line_no))
+            state["godebug"].append(tokens[0])
 
-    version = state["toolchain"]
-    if not version:
-        # https://go.dev/doc/toolchain: "a go.mod that says go 1.21.0 with no toolchain line is interpreted as if it had a toolchain go1.21.0 line."
-        version = state["go"]
-    if not version:
-        # The Go language version defaults to 1.16 for go.mod and 1.18 for
-        # go.work, but rules_go cannot select an SDK older than Go 1.20.
-        version = default_version
-
-    return version
+    return state
 
 def _tokenize_line(line, path, line_no):
     tokens = []
@@ -142,6 +180,17 @@ def _tokenize_line(line, path, line_no):
 def _check_filename(name, expected):
     if name != expected:
         fail("go_sdk.from_file requires a '{}' file, not '{}'".format(expected, name))
+
+def _validate_godebug(path, godebug):
+    # Mirrors the syntax checks of cmd/go/internal/modload.CheckGodebug. Unknown
+    # keys are left to the runtime as their validity depends on the SDK.
+    key, sep, value = godebug.partition("=")
+    if not sep:
+        fail("{}: invalid godebug '{}': missing key=value".format(path, godebug))
+    if "," in key or "," in value:
+        fail("{}: invalid godebug '{}': contains comma".format(path, godebug))
+    if key == "default" and not value.startswith("go1."):
+        fail("{}: invalid godebug '{}': value for default= must be goVERSION".format(path, godebug))
 
 def _validate_go_version(path, state, tokens, line_no):
     if len(tokens) == 1:
