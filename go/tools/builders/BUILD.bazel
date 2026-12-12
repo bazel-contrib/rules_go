@@ -108,8 +108,10 @@ go_test(
     name = "godebug_test",
     size = "small",
     srcs = [
+        "filter.go",
         "godebug.go",
         "godebug_test.go",
+        "read.go",
     ],
 )
 

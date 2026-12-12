@@ -42,6 +42,7 @@ func link(args []string) error {
 	packageMetadataFiles := multiFlag{}
 	importsFiles := multiFlag{}
 	godebugs := multiFlag{}
+	godebugDirectiveFiles := multiFlag{}
 	archives := archiveMultiFlag{}
 	flags := flag.NewFlagSet("link", flag.ExitOnError)
 	goenv := envFlags(flags)
@@ -68,12 +69,14 @@ func link(args []string) error {
 	buildmode := flags.String("buildmode", "", "Build mode used.")
 	flags.Var(&xdefs, "X", "A string variable to replace in the linked binary (repeated).")
 	flags.Var(&stamps, "stamp", "The name of a file with stamping values.")
-	// The main module's language version and godebug directives determine the
-	// binary's default GODEBUG, as with the go command. The SDK's
-	// internal/godebugs table says which settings changed after that version.
-	godebugTable := flags.String("godebug_table", "", "Path to the SDK's src/internal/godebugs/table.go.")
+	// As with the go command, the main module's language version and godebug
+	// lines and the //go:debug directives of the main package determine the
+	// binary's default GODEBUG. The SDK's internal/godebugs table says which
+	// settings exist and which of them changed after that version.
+	godebugTablePath := flags.String("godebug_table", "", "Path to the SDK's src/internal/godebugs/table.go.")
 	godebugGoVersion := flags.String("godebug_go_version", "", "The go version of the main module's go.mod or go.work file.")
-	flags.Var(&godebugs, "godebug", "A key=value godebug directive of the main module (repeated).")
+	flags.Var(&godebugs, "godebug", "A key=value godebug line of the main module (repeated).")
+	flags.Var(&godebugDirectiveFiles, "godebug_directives", "A file with the //go:debug directives of the main package or a package under test (repeated, in order of precedence).")
 	if err := flags.Parse(builderArgs); err != nil {
 		return err
 	}
@@ -121,15 +124,28 @@ func link(args []string) error {
 	// cmd/go defaults a GOFIPS140 binary to GODEBUG=fips140=on. Do the same
 	// here, since the linker is invoked directly.
 	fips := os.Getenv("GOFIPS140") != "" && os.Getenv("GOFIPS140") != "off"
-	var godebugInfos []godebugInfo
-	if *godebugTable != "" {
-		if godebugInfos, err = readGodebugTable(*godebugTable); err != nil {
+	godebugDefault := ""
+	if *godebugTablePath != "" {
+		table, err := readGodebugTable(*godebugTablePath)
+		if err != nil {
 			return err
 		}
-	}
-	godebugDefault, err := defaultGODEBUG(godebugInfos, *godebugGoVersion, godebugs, fips)
-	if err != nil {
-		return err
+		var directives []godebugDirective
+		for _, path := range godebugDirectiveFiles {
+			d, err := readGodebugDirectives(path)
+			if err != nil {
+				return err
+			}
+			directives = append(directives, d...)
+		}
+		godebugDefault, err = defaultGODEBUG(table, goverLocal(runtime.Version()), *godebugGoVersion, godebugs, directives, fips)
+		if err != nil {
+			return err
+		}
+	} else if fips {
+		// SDKs without a table, which only exist with a custom BUILD file
+		// for Go 1.24 and later, still get the GOFIPS140 default.
+		godebugDefault = "fips140=on"
 	}
 
 	// Build an importcfg file.
