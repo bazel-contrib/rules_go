@@ -142,9 +142,10 @@ _from_file_tag = tag_class(
             doc = "The go.work file to read the SDK version from.",
         ),
         "godebug_defaults": attr.bool(
-            doc = """Set the default GODEBUG of all Go binaries and tests the way the go command does for the main module.
+            default = True,
+            doc = """Whether the file determines the default GODEBUG of all Go binaries and tests, as the go.mod or go.work file of the main module does with the go command.
 
-Settings whose default changed after the language version in the file's `go` directive keep their old behavior, and the file's `godebug` directives override them. See https://go.dev/doc/godebug. Only honored in the root module, and on at most one tag.""",
+Only the first `from_file` tag of the root module that has this attribute set to `True` does so. Set it to `False` on all of them to build as if there were no main module. See the documentation of `go_sdk` for details.""",
         ),
     },
 )
@@ -215,18 +216,18 @@ def _go_sdk_impl(ctx):
     host_detected_goos, host_detected_goarch = detect_host_platform(ctx)
     toolchains = []
 
-    # Like the go command, which only considers the main module, only the root module determines
-    # the default GODEBUG. Dependencies' go.mod files only affect which SDK is selected.
+    # The go command derives the default GODEBUG of a main package from the go.mod or go.work file
+    # of the main module. Only the root module has a comparable role, and only its first from_file
+    # tag, as the go command has a single main module or workspace. The go.mod files of
+    # dependencies only affect which SDK is selected, as with the go command.
     godebug = None
     for module in ctx.modules:
         if not module.is_root:
             continue
         for from_file_tag in module.tags.from_file:
-            if not from_file_tag.godebug_defaults:
-                continue
-            if godebug:
-                fail("go_sdk.from_file: godebug_defaults can only be set on one tag")
-            godebug = godebug_from_go_file(ctx, from_file_tag.go_mod or from_file_tag.go_work)
+            if from_file_tag.godebug_defaults:
+                godebug = godebug_from_go_file(ctx, from_file_tag.go_mod or from_file_tag.go_work)
+                break
     go_godebug_defaults(
         name = "io_bazel_rules_go_godebug",
         go_version = godebug.go_version if godebug else "",
