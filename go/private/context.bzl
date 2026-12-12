@@ -56,6 +56,7 @@ load(
     "GO_TOOLCHAIN",
     "as_iterable",
 )
+load(":godebug.bzl", "GoGodebugInfo")
 load(
     ":mode.bzl",
     "LINKMODE_C_SHARED",
@@ -66,7 +67,6 @@ load(
     "installsuffix",
     "validate_mode",
 )
-load(":godebug.bzl", "GoGodebugInfo")
 load(
     ":providers.bzl",
     "CgoContextInfo",
