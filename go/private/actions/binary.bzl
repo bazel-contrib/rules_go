@@ -25,6 +25,11 @@ load(
     "LINKMODE_C_SHARED",
     "LINKMODE_PLUGIN",
 )
+load(
+    "//go/private/rules:cgo.bzl",
+    "cgo_links_malloc",
+    "cgo_malloc_dynamic_libs",
+)
 
 def emit_binary(
         go,
@@ -37,7 +42,8 @@ def emit_binary(
         executable = None,
         link_exec_group = None,
         buildinfo_main_package_path = None,
-        buildinfo_module_metadata = None):
+        buildinfo_module_metadata = None,
+        malloc = None):
     """See go/toolchains.rst#binary for full documentation."""
 
     if name == "" and executable == None:
@@ -71,6 +77,7 @@ def emit_binary(
         version_file = version_file,
         info_file = info_file,
         exec_group = link_exec_group,
+        malloc = malloc,
     )
     cgo_dynamic_deps = [
         d
@@ -78,5 +85,12 @@ def emit_binary(
         if has_shared_lib_extension(d.basename)
     ]
     runfiles = go._ctx.runfiles(files = cgo_dynamic_deps).merge(archive.runfiles)
+    if malloc and cgo_links_malloc(go):
+        # Like cgo_dynamic_deps, stage the dynamic libraries even if the malloc
+        # doesn't list them in its runfiles.
+        runfiles = runfiles.merge_all([
+            go._ctx.runfiles(files = cgo_malloc_dynamic_libs(malloc)),
+            malloc[DefaultInfo].default_runfiles,
+        ])
 
     return archive, executable, runfiles

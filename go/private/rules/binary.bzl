@@ -55,6 +55,11 @@ load(
     "baseline_coverage_kwargs",
 )
 load(
+    "//go/private/rules:malloc.bzl",
+    "MALLOC_ATTRS",
+    "malloc_for_target",
+)
+load(
     "//go/private/rules:transition.bzl",
     "go_transition",
     "non_go_transition",
@@ -207,6 +212,7 @@ def _go_binary_impl(ctx):
         info_file = ctx.info_file,
         link_exec_group = "go_link",
         executable = executable,
+        malloc = malloc_for_target(ctx),
     )
     validation_output = archive.data._validation_output
     nogo_diagnostics = archive.data._nogo_diagnostics
@@ -532,7 +538,7 @@ def _go_binary_kwargs(go_cc_aspects = []):
             "_bincov": attr.label(
                 default = "//go/tools/bzltestutil/bincov",
             ),
-        },
+        } | MALLOC_ATTRS,
         "exec_groups": {
             "go_link": exec_group(
                 toolchains = [GO_TOOLCHAIN] + CGO_TOOLCHAINS,
@@ -543,6 +549,15 @@ def _go_binary_kwargs(go_cc_aspects = []):
         `bazel run`, or you can build it with `bazel build` and run it directly.
 
         ***Note:*** `name` should be the same as the desired name of the generated binary.
+
+        When cgo is enabled, `normal` and `pie` executables that are linked
+        externally link the target of `--custom_malloc`, if set, after all other
+        C/C++ libraries, like `cc_binary`. Executables are linked externally if they
+        contain C code other than the standard library's, in modes such as `pie`,
+        `static` and `race`, and on some platforms, such as macOS on arm64.
+        Otherwise, the Go linker links internally and ignores the malloc. Unlike in
+        `cc_binary`, an `alwayslink` malloc that is also a dependency of `cdeps`
+        isn't linked whole, so its objects that nothing refers to are dropped.
 
         **Providers:**
         - [GoArchive]

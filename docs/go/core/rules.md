@@ -130,6 +130,15 @@ which must all be in the `main` package. You can run the binary with
 
 ***Note:*** `name` should be the same as the desired name of the generated binary.
 
+When cgo is enabled, `normal` and `pie` executables that are linked
+externally link the target of `--custom_malloc`, if set, after all other
+C/C++ libraries, like `cc_binary`. Executables are linked externally if they
+contain C code other than the standard library's, in modes such as `pie`,
+`static` and `race`, and on some platforms, such as macOS on arm64.
+Otherwise, the Go linker links internally and ignores the malloc. Unlike in
+`cc_binary`, an `alwayslink` malloc that is also a dependency of `cdeps`
+isn't linked whole, so its objects that nothing refers to are dropped.
+
 **Providers:**
 - [GoArchive]
 
@@ -376,6 +385,9 @@ variables in the test environment by passing
 `--test_env=VAR=value <test_env_>`. You can terminate test execution after the first
 failure by passing the `--test_runner_fail_fast <test_runner_fail_fast_>` argument
 to Bazel. This is equivalent to passing `--test_arg=-failfast <test_arg_>`.
+
+Like [go_binary], tests built with cgo link the target of `--custom_malloc`, if
+set, when they are linked externally.
 
 To write structured testlog information to Bazel's `XML_OUTPUT_FILE`, tests
 ran with `bazel test` execute using a wrapper. This functionality can be
