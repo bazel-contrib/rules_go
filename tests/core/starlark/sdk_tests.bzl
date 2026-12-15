@@ -1,4 +1,6 @@
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
+load("//go/private:bazel_toolchains.bzl", "exec_constraints")
+load("//go/private:platforms.bzl", "GOARCH_CONSTRAINTS", "GOOS_CONSTRAINTS")
 load("//go/private:sdk.bzl", "fips_snapshot_import_paths", "go_env_value", "go_toolchains_single_definition")
 load("//go/private/rules:sdk.bzl", "package_list")
 
@@ -142,6 +144,27 @@ def _package_list_fips_out_test_impl(ctx):
 
 package_list_fips_out_test = analysistest.make(_package_list_fips_out_test_impl)
 
+def _exec_constraints_test(ctx):
+    env = unittest.begin(ctx)
+
+    asserts.equals(env, ["@platforms//os:osx", "@platforms//cpu:aarch64"], exec_constraints("darwin", "arm64"))
+    asserts.equals(env, ["@platforms//os:linux", "@platforms//cpu:x86_64"], exec_constraints("linux", "amd64"))
+    asserts.equals(env, ["@platforms//os:windows", "@platforms//cpu:x86_32"], exec_constraints("windows", "386"))
+    asserts.equals(
+        env,
+        ["@io_bazel_rules_go//go/toolchain:dragonfly", "@platforms//cpu:x86_64"],
+        exec_constraints("dragonfly", "amd64"),
+    )
+
+    # Aliases make a toolchain() declaration depend on the configuration.
+    aliases = ["@platforms//os:macos", "@platforms//cpu:arm", "@platforms//cpu:arm64"]
+    for constraint in GOOS_CONSTRAINTS.values() + GOARCH_CONSTRAINTS.values():
+        asserts.false(env, constraint in aliases, "%s is an alias" % constraint)
+
+    return unittest.end(env)
+
+exec_constraints_test = unittest.make(_exec_constraints_test)
+
 def sdk_test_suite():
     package_list(
         name = "sdk_tests_package_list",
@@ -163,4 +186,5 @@ def sdk_test_suite():
         go_toolchains_single_definition_without_version_test,
         fips_snapshot_import_paths_test,
         go_env_value_test,
+        exec_constraints_test,
     )

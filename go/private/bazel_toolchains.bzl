@@ -21,7 +21,14 @@ Go rules and with them @io_bazel_rules_nogo.
 
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("//go/private:common.bzl", "GO_TOOLCHAIN")
-load("//go/private:platforms.bzl", "PLATFORMS")
+load("//go/private:platforms.bzl", "GOARCH_CONSTRAINTS", "GOOS_CONSTRAINTS", "PLATFORMS")
+
+def exec_constraints(goos, goarch):
+    """Returns the exec constraints of an SDK, as `constraint_value` labels."""
+    return [
+        GOOS_CONSTRAINTS[goos],
+        GOARCH_CONSTRAINTS[goarch],
+    ]
 
 def declare_bazel_toolchains(
         *,
@@ -155,10 +162,7 @@ def declare_bazel_toolchains(
             # keep in sync with generate_toolchain_names
             name = prefix + "go_" + p.name,
             toolchain_type = GO_TOOLCHAIN,
-            exec_compatible_with = [
-                "@io_bazel_rules_go//go/toolchain:" + exec_goos,
-                "@io_bazel_rules_go//go/toolchain:" + exec_goarch,
-            ],
+            exec_compatible_with = exec_constraints(exec_goos, exec_goarch),
             target_compatible_with = constraints,
             target_settings = [
                 ":" + prefix + "sdk_name_setting",
