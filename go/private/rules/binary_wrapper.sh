@@ -17,7 +17,7 @@ trap "${GO_BINARY} clean -cache" EXIT
 # this implicitly (os.Executable reads /proc/self/exe), but macOS uses the
 # unresolved path, and go:embed rejects symlinked files ("cannot embed
 # irregular file"), e.g. in SDKs that embed files into cmd/pack's deps.
-while [ -L "${GO_BINARY}" ]; do
+while [[ "${OSTYPE}" == darwin* && -L "${GO_BINARY}" ]]; do
   link="$(readlink "${GO_BINARY}")"
   case "${link}" in
     /*) GO_BINARY="${link}" ;;
