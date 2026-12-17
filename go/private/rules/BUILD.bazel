@@ -1,5 +1,6 @@
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 load("@bazel_skylib//rules:common_settings.bzl", "string_setting")
+load(":malloc.bzl", "custom_malloc")
 load(
     ":transition.bzl",
     "TOOL_INHERITED_SETTING_KEYS",
@@ -22,6 +23,11 @@ exports_files([
     )
     for setting in TRANSITIONED_GO_SETTING_KEYS
 ]
+
+custom_malloc(
+    name = "custom_malloc",
+    visibility = ["//visibility:public"],
+)
 
 filegroup(
     name = "all_rules",
@@ -50,6 +56,7 @@ bzl_library(
         "//go/private:providers",
         "//go/private:rpath",
         "//go/private/actions:baseline_coverage",
+        "//go/private/rules:malloc",
         "//go/private/rules:transition",
         "@rules_cc//cc/common",
     ],
@@ -86,6 +93,13 @@ bzl_library(
         "//go/private:providers",
         "//go/private/actions:baseline_coverage",
     ],
+)
+
+bzl_library(
+    name = "malloc",
+    srcs = ["malloc.bzl"],
+    visibility = ["//go:__subpackages__"],
+    deps = ["//go/private/rules:transition"],
 )
 
 bzl_library(
@@ -142,6 +156,7 @@ bzl_library(
         "//go/private:mode",
         "//go/private:providers",
         "//go/private/rules:binary",
+        "//go/private/rules:malloc",
         "//go/private/rules:transition",
         "@bazel_skylib//lib:structs",
     ],

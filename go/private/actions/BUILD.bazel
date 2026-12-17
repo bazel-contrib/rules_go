@@ -43,6 +43,7 @@ bzl_library(
     deps = [
         "//go/private:common",
         "//go/private:mode",
+        "//go/private/rules:cgo",
     ],
 )
 
@@ -65,6 +66,7 @@ bzl_library(
         "//go/private:common",
         "//go/private:mode",
         "//go/private:rpath",
+        "//go/private/rules:cgo",
         "@bazel_skylib//lib:collections",
     ],
 )

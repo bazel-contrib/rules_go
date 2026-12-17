@@ -846,6 +846,10 @@ a ``runfiles`` object.
 | Package metadata JSON file used to populate ``BuildInfo.Main``. Defaults to the metadata         |
 | propagated by :param:`source`.                                                                   |
 +--------------------------------+-----------------------------+-----------------------------------+
+| :param:`malloc`                | :type:`Target`              | :value:`None`                     |
++--------------------------------+-----------------------------+-----------------------------------+
+| Optional malloc library with a CcInfo provider. See link_.                                       |
++--------------------------------+-----------------------------+-----------------------------------+
 
 
 link
@@ -897,6 +901,12 @@ It does not return anything.
 +--------------------------------+-----------------------------+-----------------------------------+
 | Package metadata JSON file used to populate ``BuildInfo.Main``. Defaults to metadata propagated  |
 | by :param:`archive`.                                                                             |
++--------------------------------+-----------------------------+-----------------------------------+
+| :param:`malloc`                | :type:`Target`              | :value:`None`                     |
++--------------------------------+-----------------------------+-----------------------------------+
+| Optional malloc library with a CcInfo provider. Like the malloc of ``cc_binary``, it is linked   |
+| after all other C/C++ libraries, and only into executables built with cgo that are linked        |
+| externally.                                                                                      |
 +--------------------------------+-----------------------------+-----------------------------------+
 
 

@@ -16,11 +16,13 @@ load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load(
     "//go/private:common.bzl",
     "get_versioned_shared_lib_extension",
+    "has_shared_lib_extension",
     "has_simple_shared_lib_extension",
     "hdr_exts",
 )
 load(
     "//go/private:mode.bzl",
+    "LINKMODES_EXECUTABLE",
     "LINKMODE_NORMAL",
     "extldflags_from_cc_toolchain",
     "runtime_libs_from_cc_toolchain",
@@ -132,36 +134,11 @@ def cgo_configure(go, srcs, cdeps, cppopts, copts, cxxopts, clinkopts):
                 for inc in d[CcInfo].compilation_context.external_includes.to_list():
                     _include_unique(cppopts, "-isystem", inc, seen_system_includes)
             for lib in cc_libs:
-                # If both static and dynamic variants are available, Bazel will only give
-                # us the static variant. We'll get one file for each transitive dependency,
-                # so the same file may appear more than once.
-                if lib.basename.startswith("lib"):
-                    if has_simple_shared_lib_extension(lib.basename):
-                        # If the loader would be able to find the library using rpaths,
-                        # use -L and -l instead of hard coding the path to the library in
-                        # the binary. This gives users more flexibility. The linker will add
-                        # rpaths later. We can't add them here because they are relative to
-                        # the binary location, and we don't know where that is.
-                        libname = lib.basename[len("lib"):lib.basename.rindex(".")]
-                        clinkopts.extend(["-L", lib.dirname, "-l", libname])
-                        inputs_direct.append(lib)
-                        continue
-                    extension = get_versioned_shared_lib_extension(lib.basename)
-                    if extension.startswith("so"):
-                        # With a versioned .so file, we must use the full filename,
-                        # otherwise the library will not be found by the linker.
-                        libname = ":%s" % lib.basename
-                        clinkopts.extend(["-L", lib.dirname, "-l", libname])
-                        inputs_direct.append(lib)
-                        continue
-                    elif extension.startswith("dylib"):
-                        # A standard versioned dylib is named as libMagick.2.dylib, which is
-                        # treated as a simple shared library. Non-standard versioned dylibs such as
-                        # libclntsh.dylib.12.1, users have to create a unversioned symbolic link,
-                        # so it can be treated as a simple shared library too.
-                        continue
-                lib_opts.append(lib.path)
-                if lib.basename.endswith(".a"):
+                lib_inputs, opts, flags = _cc_lib_link_options(go, lib)
+                inputs_direct.extend(lib_inputs)
+                lib_opts.extend(opts)
+                clinkopts.extend(flags)
+                if opts and lib.basename.endswith(".a"):
                     # Match cgo2's heuristic: static cdeps may need the C++ runtime.
                     needs_cxx_runtime = True
             clinkopts.extend(cc_link_flags)
@@ -215,6 +192,145 @@ def cgo_configure(go, srcs, cdeps, cppopts, copts, cxxopts, clinkopts):
 def _add_ldflags(args, opts):
     if opts:
         args.add("-ldflags", quote_opts(opts))
+
+def cgo_links_malloc(go):
+    """Returns whether a custom malloc is linked into binaries built in this mode.
+
+    Like cc_binary, only executables link the malloc, and only with cgo, since no
+    C code could call it otherwise.
+    """
+    return bool(go.cgo_tools) and not go.mode.pure and go.mode.linkmode in LINKMODES_EXECUTABLE
+
+def cgo_malloc_dynamic_libs(malloc):
+    """Returns the dynamic libraries of a custom malloc, which are runfiles."""
+    libs, _, _ = _cc_libs_and_flags(malloc)
+    return [lib for lib in libs if has_shared_lib_extension(lib.basename)]
+
+def cgo_malloc_link_options(go, malloc, linked_libs):
+    """Returns the linker options for linking a custom malloc into a binary.
+
+    Like the malloc of a cc_binary, these options must come after all other C/C++
+    libraries on the link command line: the malloc implementation then resolves the
+    allocation calls of every other library, and its own dependencies follow it.
+
+    Args:
+        go: a GoContext.
+        malloc: a Target providing CcInfo.
+        linked_libs: depset of C/C++ library files that are already linked into the
+            binary through cdeps.
+
+    Returns: a struct containing:
+        libs: list of library files to link.
+        inputs: list of files the link action needs.
+        extldflags: list of options for the external linker.
+    """
+    libs, link_flags, additional_inputs = _cc_libs_and_flags(malloc)
+    alwayslink_libs = _alwayslink_libs(malloc)
+    linked = {lib.path: True for lib in linked_libs.to_list()}
+    lib_opts = []
+    clinkopts = []
+    needs_cxx_runtime = False
+    for lib in libs:
+        # Like cc_binary, link alwayslink libraries (such as tcmalloc) whole. Other
+        # archives are repeated to resolve symbols the malloc uses.
+        #
+        # cdeps link alwayslink libraries as plain archives, so the ones they
+        # already link are linked plainly again, because linking them whole would
+        # define the objects already pulled in twice. Their objects that nothing
+        # refers to are then dropped, unlike in cc_binary.
+        whole_archive = lib.path in alwayslink_libs and lib.path not in linked
+        _, opts, flags = _cc_lib_link_options(go, lib, whole_archive = whole_archive)
+        lib_opts.extend(opts)
+        clinkopts.extend(flags)
+        if opts:
+            needs_cxx_runtime = True
+    runtime_libs = []
+    runtime_opts = []
+    if needs_cxx_runtime:
+        runtime_libs = runtime_libs_from_cc_toolchain(go).to_list()
+        runtime_opts = [lib.path for lib in runtime_libs] + _cxx_stdlib_link_opts(go)
+    return struct(
+        libs = libs,
+        inputs = libs + additional_inputs + runtime_libs,
+        extldflags = lib_opts + runtime_opts + clinkopts + link_flags,
+    )
+
+def _alwayslink_libs(target):
+    """Returns the paths of the alwayslink static libraries of a CcInfo target.
+
+    This uses the alwayslink bit rather than the .lo file extension of cc_library,
+    since a cc_import can mark any static library as alwayslink.
+    """
+    paths = {}
+    for li in target[CcInfo].linking_context.linker_inputs.to_list():
+        for library_to_link in li.libraries:
+            if not library_to_link.alwayslink:
+                continue
+            for lib in (library_to_link.static_library, library_to_link.pic_static_library):
+                if lib != None:
+                    paths[lib.path] = True
+    return paths
+
+def _cxx_stdlib_link_opts(go):
+    """Returns the C++ standard library options of the C/C++ toolchain.
+
+    The C++ standard library comes before the malloc on the link command line, so
+    link it again after the malloc in case nothing else needs it. Keep its
+    as-needed wrapping, so that it is only linked if the malloc uses C++.
+    """
+    toolchain_opts = extldflags_from_cc_toolchain(go)
+    if "-static-libstdc++" in toolchain_opts:
+        # NOTE(#2545): avoid unnecessary dynamic link
+        return []
+    opts = []
+    for i, opt in enumerate(toolchain_opts):
+        if opt not in ("-lstdc++", "-lc++"):
+            continue
+        if (i > 0 and i + 1 < len(toolchain_opts) and
+            toolchain_opts[i - 1].startswith("-Wl,--push-state") and
+            toolchain_opts[i + 1] == "-Wl,--pop-state"):
+            opts.extend(toolchain_opts[i - 1:i + 2])
+        else:
+            opts.append(opt)
+    return opts
+
+def _cc_lib_link_options(go, lib, whole_archive = False):
+    """Returns the options for linking a single C/C++ library file.
+
+    Returns a tuple of extra inputs, options for static libraries, which must
+    precede other link options, and other link options (dynamic libraries).
+    """
+
+    # If both static and dynamic variants are available, Bazel will only give
+    # us the static variant. We'll get one file for each transitive dependency,
+    # so the same file may appear more than once.
+    if lib.basename.startswith("lib"):
+        if has_simple_shared_lib_extension(lib.basename):
+            # If the loader would be able to find the library using rpaths,
+            # use -L and -l instead of hard coding the path to the library in
+            # the binary. This gives users more flexibility. The linker will add
+            # rpaths later. We can't add them here because they are relative to
+            # the binary location, and we don't know where that is.
+            libname = lib.basename[len("lib"):lib.basename.rindex(".")]
+            return [lib], [], ["-L", lib.dirname, "-l", libname]
+        extension = get_versioned_shared_lib_extension(lib.basename)
+        if extension.startswith("so"):
+            # With a versioned .so file, we must use the full filename,
+            # otherwise the library will not be found by the linker.
+            libname = ":%s" % lib.basename
+            return [lib], [], ["-L", lib.dirname, "-l", libname]
+        elif extension.startswith("dylib"):
+            # A standard versioned dylib is named as libMagick.2.dylib, which is
+            # treated as a simple shared library. Non-standard versioned dylibs such as
+            # libclntsh.dylib.12.1, users have to create a unversioned symbolic link,
+            # so it can be treated as a simple shared library too.
+            return [], [], []
+
+    if whole_archive:
+        if go.mode.goos in ("darwin", "ios"):
+            return [], ["-Wl,-force_load," + lib.path], []
+        return [], ["-Wl,-whole-archive", lib.path, "-Wl,-no-whole-archive"], []
+    return [], [lib.path], []
 
 def _cc_libs_and_flags(target):
     # Copied from get_libs_for_static_executable in migration instructions
