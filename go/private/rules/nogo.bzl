@@ -138,10 +138,7 @@ def nogo(name, visibility = None, **kwargs):
 
     native.alias(
         name = name,
-        actual = select({
-            str(Label("//go/private:nogo_active")): actual_name,
-            "//conditions:default": Label("//:default_nogo"),
-        }),
+        actual = actual_name,
         tags = kwargs["tags"],
         visibility = visibility,
     )

@@ -145,6 +145,7 @@ bzl_library(
     name = "nogo",
     srcs = ["nogo.bzl"],
     visibility = ["//go:__subpackages__"],
+    deps = ["//go/private/skylib/lib:versions"],
 )
 
 bzl_library(
@@ -170,26 +171,6 @@ bzl_library(
         "//docs:__subpackages__",
         "//go:__subpackages__",
     ],
-)
-
-# Usually false. go_tool_transition sets this to true when building nogo and
-# other Go tools.
-bool_setting(
-    name = "bootstrap_nogo",
-    build_setting_default = False,
-    scope = "universal",
-    visibility = ["//visibility:public"],
-)
-
-# Controls whether nogo alias will reference a noop or the configured nogo.
-# bootstrap_nogo makes this False, so nogo's own dependencies resolve the nogo
-# alias to a noop (circular dep guard).
-config_setting(
-    name = "nogo_active",
-    flag_values = {
-        ":bootstrap_nogo": "False",
-    },
-    visibility = ["//visibility:public"],
 )
 
 bool_setting(

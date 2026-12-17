@@ -365,8 +365,12 @@ func getGoOptions(t *testing.T, hashes ...string) []string {
 
 // goOptionName returns the part of a rules_go setting's label that identifies
 // it. The repository part depends on the canonical repository name and is
-// dropped. Settings in //go/private are reported with a "private:" prefix.
+// dropped. Settings in //go/private are reported with a "private:" prefix and
+// @io_bazel_rules_nogo//:nogo as "nogo".
 func goOptionName(key string) (string, bool) {
+	if strings.HasSuffix(key, "io_bazel_rules_nogo//:nogo") {
+		return "nogo", true
+	}
 	if _, name, found := strings.Cut(key, "//go/config:"); found {
 		return name, true
 	}
@@ -465,8 +469,8 @@ func TestStdlibIgnoresNonStdlibTags(t *testing.T) {
 // settings in effect, every target reachable from a Go binary or from a tool
 // built for the exec configuration is built in one of exactly three
 // configurations: the target configuration, the exec configuration and the
-// configuration of nogo, which differs from the exec configuration only in
-// bootstrap_nogo (see TestToolConfigurationDiffersFromExecOnlyInBootstrapNogo).
+// configuration of nogo, which differs from the exec configuration only in the
+// nogo flag (see TestToolConfigurationDiffersFromExecOnlyInNogo).
 func TestNoConfigurationForksByDefault(t *testing.T) {
 	targetHashes := configHashes(t, "config(//:plain, target)")
 	if len(targetHashes) != 1 {
@@ -510,16 +514,16 @@ func TestNoConfigurationForksByDefault(t *testing.T) {
 	}
 }
 
-// TestToolConfigurationDiffersFromExecOnlyInBootstrapNogo verifies that nogo,
-// which is built with go_tool_transition, differs from a plain exec tool in no
-// rules_go setting but bootstrap_nogo, the one that keeps it from analyzing
-// itself. Any further difference forks the configuration of everything the
-// tool resolves in it, e.g. the C++ toolchain.
+// TestToolConfigurationDiffersFromExecOnlyInNogo verifies that nogo, which is
+// built with go_tool_transition, differs from a plain exec tool in no rules_go
+// setting but the nogo flag, which keeps it from analyzing itself. Any further
+// difference forks the configuration of everything the tool resolves in it,
+// e.g. the C++ toolchain.
 // Options outside rules_go's settings are not compared.
-func TestToolConfigurationDiffersFromExecOnlyInBootstrapNogo(t *testing.T) {
+func TestToolConfigurationDiffersFromExecOnlyInNogo(t *testing.T) {
 	diffs := getGoOptions(t, execToolConfig(t), nogoConfig(t))
-	if len(diffs) != 1 || !strings.HasPrefix(diffs[0], "private:bootstrap_nogo=") {
-		t.Errorf("nogo differs from plain exec tools in %s, want only private:bootstrap_nogo",
+	if len(diffs) != 1 || !strings.HasPrefix(diffs[0], "nogo=") {
+		t.Errorf("nogo differs from plain exec tools in %s, want only nogo",
 			strings.Join(diffs, ", "))
 	}
 }

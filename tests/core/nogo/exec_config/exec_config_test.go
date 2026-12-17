@@ -59,15 +59,15 @@ go_sdk.nogo(nogo = "//:my_nogo")
 //
 // Every Go target depends on the nogo binary (cfg = "exec"), and the nogo
 // binary is itself built from Go libraries that depend on nogo. rules_go breaks
-// this cycle with the //go/private:bootstrap_nogo flag, which go_tool_transition
-// sets to True when building nogo so that nogo's own dependencies resolve the
-// nogo alias to a noop instead of the real binary.
+// this cycle with the @io_bazel_rules_nogo//:nogo label_flag, which
+// go_tool_transition sets to a noop when building nogo so that nogo's own
+// dependencies don't depend on the real binary.
 //
 // Under --incompatible_exclude_starlark_flags_from_exec_config, that flag would
 // be reset to its default across the cfg = "exec" edge into nogo's
 // dependencies, re-activating nogo on them and reintroducing the cycle. Marking
-// bootstrap_nogo with scope = "universal" exempts it from that reset, which is
-// what this test guards.
+// the flag with scope = "universal" exempts it from that reset, which is what
+// this test guards.
 func TestNoCycleWithExcludedStarlarkFlags(t *testing.T) {
 	const flag = "--incompatible_exclude_starlark_flags_from_exec_config"
 	err := bazel_testing.RunBazel("build", "//:lib", flag)

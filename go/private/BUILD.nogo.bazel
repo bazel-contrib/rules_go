@@ -1,8 +1,12 @@
 package(default_visibility = ["//visibility:public"])
 
-alias(
+# The nogo binary that Go rules run. go_tool_transition sets this to the noop
+# @io_bazel_rules_go//:default_nogo, so that the Go libraries nogo is built
+# from don't depend on nogo themselves.
+label_flag(
     name = "nogo",
-    actual = "{{nogo}}",
+    build_setting_default = "{{nogo}}",
+    {{scope}}
 )
 
 exports_files(["scope.bzl"])

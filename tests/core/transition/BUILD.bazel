@@ -13,6 +13,12 @@ go_bazel_test(
 )
 
 go_bazel_test(
+    name = "no_nogo_test",
+    size = "medium",
+    srcs = ["no_nogo_test.go"],
+)
+
+go_bazel_test(
     name = "tool_settings_test",
     size = "medium",
     srcs = ["tool_settings_test.go"],
