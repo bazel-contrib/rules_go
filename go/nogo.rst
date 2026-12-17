@@ -249,6 +249,13 @@ diagnostics unless they are severe enough to warrant stopping the build.
 Pass labels for these targets to the ``deps`` attribute of your `nogo`_ target,
 as described in the `Setup`_ section.
 
+Suppressing assembly diagnostics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A ``//nolint:analyzer`` comment in a Go assembly source file suppresses the
+named analyzer's diagnostics on the same line when trailing an instruction.
+A standalone comment applies to the next line.
+
 Configuring analyzers
 ~~~~~~~~~~~~~~~~~~~~~
 
