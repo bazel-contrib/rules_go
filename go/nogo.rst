@@ -39,9 +39,9 @@ and you can write new analyses for your own code base.
 Setup
 -----
 
-Create a `nogo`_ target in a ``BUILD`` file in your workspace. The ``deps``
-attribute of this target must contain the labels of all the analyzer targets
-that you want to run.
+Create a `nogo`_ target in a ``BUILD`` file in your workspace. Use ``deps``
+for libraries that export a single ``Analyzer`` and ``analyzer_suites`` for
+libraries that export a slice of analyzers.
 
 .. code:: bzl
 
@@ -249,6 +249,28 @@ diagnostics unless they are severe enough to warrant stopping the build.
 Pass labels for these targets to the ``deps`` attribute of your `nogo`_ target,
 as described in the `Setup`_ section.
 
+Registering analyzer suites
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use ``analyzer_suites`` for Go libraries that export a slice of analyzers
+as ``[]*analysis.Analyzer``. Map each library label to the name of its
+exported slice. The members run as individual analyzers and use their
+own names for configuration and ``nolint`` directives.
+
+For example, `modernize.Suite <https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/modernize#Suite>`_
+includes analyzers that the package does not export individually. Register
+the whole slice with one entry.
+
+.. code:: bzl
+
+    nogo(
+        name = "modernize_nogo",
+        analyzer_suites = {
+            "@org_golang_x_tools//go/analysis/passes/modernize": "Suite",
+        },
+        visibility = ["//visibility:public"],
+    )
+
 Configuring analyzers
 ~~~~~~~~~~~~~~~~~~~~~
 
@@ -406,13 +428,15 @@ Attributes
 +----------------------------+-----------------------------+---------------------------------------+
 | List of Go libraries that will be linked to the generated nogo binary.                           |
 |                                                                                                  |
-| These libraries must declare an ``analysis.Analyzer`` variable named `Analyzer` to ensure that   |
-| the analyzers they implement are called by nogo.                                                 |
-|                                                                                                  |
+| These libraries must export an ``Analyzer`` of type ``*analysis.Analyzer``.                      |
++----------------------------+-----------------------------+---------------------------------------+
+| :param:`analyzer_suites`   | :type:`dict`                | :value:`{}`                           |
++----------------------------+-----------------------------+---------------------------------------+
+| Map each Go library label to the name of its exported ``[]*analysis.Analyzer`` slice.            |
 +----------------------------+-----------------------------+---------------------------------------+
 | :param:`config`            | :type:`label`               | :value:`None`                         |
 +----------------------------+-----------------------------+---------------------------------------+
-| JSON configuration file that configures one or more of the analyzers in ``deps``.                |
+| JSON configuration for individual analyzers, including members of ``analyzer_suites``.           |
 +----------------------------+-----------------------------+---------------------------------------+
 | :param:`vet`               | :type:`bool`                | :value:`False`                        |
 +----------------------------+-----------------------------+---------------------------------------+
