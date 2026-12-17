@@ -1,4 +1,6 @@
+load("//go:def.bzl", "go_library", "go_test")
 load("//go/tools/bazel_testing:def.bzl", "go_bazel_test")
+load(":tags_subset.bzl", "archive_mode_mismatch_test", "with_go_settings")
 
 go_bazel_test(
     name = "cmdline_test",
@@ -16,4 +18,72 @@ go_bazel_test(
     name = "tool_settings_test",
     size = "medium",
     srcs = ["tool_settings_test.go"],
+)
+
+go_library(
+    name = "tags_subset_lib",
+    srcs = [
+        "tags_subset_lib.go",
+        "tags_subset_lib_dropped.go",
+        "tags_subset_lib_kept.go",
+    ],
+    importpath = "github.com/bazelbuild/rules_go/tests/core/transition/tags_subset_lib",
+)
+
+with_go_settings(
+    name = "tags_subset_lib_kept_tag",
+    dep = ":tags_subset_lib",
+    gotags = ["kept_tag"],
+)
+
+go_test(
+    name = "tags_subset_test",
+    srcs = ["tags_subset_test.go"],
+    gotags = [
+        "dropped_tag",
+        "kept_tag",
+    ],
+    deps = [":tags_subset_lib_kept_tag"],
+)
+
+with_go_settings(
+    name = "tags_subset_lib_extra_tag",
+    dep = ":tags_subset_lib",
+    gotags = [
+        "extra_tag",
+        "kept_tag",
+    ],
+    tags = ["manual"],
+)
+
+go_library(
+    name = "extra_dep_tag_lib",
+    tags = ["manual"],
+    deps = [":tags_subset_lib_extra_tag"],
+)
+
+archive_mode_mismatch_test(
+    name = "extra_dep_tag_test",
+    expected_error = 'with tags ["extra_tag", "kept_tag"] expected',
+    target_under_test = ":extra_dep_tag_lib",
+)
+
+with_go_settings(
+    name = "tags_subset_lib_gc_goopts",
+    dep = ":tags_subset_lib",
+    gc_goopts = ["-N"],
+    gotags = ["kept_tag"],
+    tags = ["manual"],
+)
+
+go_library(
+    name = "dep_gc_goopts_lib",
+    tags = ["manual"],
+    deps = [":tags_subset_lib_gc_goopts"],
+)
+
+archive_mode_mismatch_test(
+    name = "dep_gc_goopts_test",
+    expected_error = '_-N with tags ["kept_tag"] expected',
+    target_under_test = ":dep_gc_goopts_lib",
 )
