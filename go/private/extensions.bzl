@@ -161,6 +161,14 @@ _MAX_NUM_TOOLCHAINS = 9999
 _TOOLCHAIN_INDEX_PAD_LENGTH = len(str(_MAX_NUM_TOOLCHAINS))
 
 def _go_sdk_impl(mctx):
+    tools = {}
+    for module in mctx.modules:
+        for tag in module.tags.tools:
+            for name in tag.names:
+                if not name.isalnum():
+                    fail("invalid Go SDK command '{}' requested by {}".format(name, module.name))
+                tools[name] = None
+
     nogo = DEFAULT_NOGO
     nogo_includes = NOGO_DEFAULT_INCLUDES
     nogo_excludes = NOGO_DEFAULT_EXCLUDES
@@ -256,6 +264,7 @@ def _go_sdk_impl(mctx):
                 root_files = wrap_tag.root_files,
                 version = wrap_tag.version,
                 experiments = wrap_tag.experiments,
+                bzlmod_sdk_tools = True,
                 gofips140 = wrap_tag.gofips140,
             )
             toolchains.append(struct(
@@ -393,6 +402,7 @@ def _go_sdk_impl(mctx):
                 name = name,
                 version = host_tag.version,
                 experiments = host_tag.experiments,
+                bzlmod_sdk_tools = True,
                 gofips140 = host_tag.gofips140,
             )
 
@@ -416,6 +426,7 @@ def _go_sdk_impl(mctx):
     # were registered using register_toolchains in their MODULE.bazel files.
     go_multiple_toolchains(
         name = "go_toolchains",
+        sdk_tools = sorted(tools),
         prefixes = [
             _toolchain_prefix(index, toolchain.sdk_repo)
             for index, toolchain in enumerate(toolchains)
@@ -490,6 +501,7 @@ def _download_sdk(*, get_sdks_by_version, name, goos, goarch, download_tag):
         goarch = goarch,
         sdks = sdks,
         experiments = download_tag.experiments,
+        bzlmod_sdk_tools = True,
         gofips140 = download_tag.gofips140,
         patches = download_tag.patches,
         patch_strip = download_tag.patch_strip,
@@ -505,6 +517,10 @@ go_sdk = module_extension(
         "download": _download_tag,
         "host": _host_tag,
         "nogo": _nogo_tag,
+        "tools": tag_class(
+            doc = "Request commands built from Go SDK sources.",
+            attrs = {"names": attr.string_list(mandatory = True)},
+        ),
         "wrap": _wrap_tag,
         "from_file": _from_file_tag,
     },

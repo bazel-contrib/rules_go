@@ -84,6 +84,64 @@ If you really do need direct access to a Go SDK, you can provide the `name` attr
 Note that modules using this attribute cannot be added to registries such as the Bazel Central Registry (BCR).
 If you have a use case that would require this, please explain it in an issue.
 
+### Using Go SDK commands in build actions
+
+[Go 1.25](https://go.dev/doc/go1.25#go-command) and later build some SDK
+commands on demand. Running `go tool objdump` inside an action can fail when
+`GOROOT` contains only standard library archives. Even with SDK sources, each
+sandbox may compile the same command in its own cache.
+
+Request the executable in the `MODULE.bazel` of the module that needs it:
+
+```starlark
+go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+go_sdk.tools(names = ["objdump"])
+```
+
+Get the executable from the Go toolchain selected for your rule. Set
+`toolchain = GO_TOOLCHAIN` on the action so Bazel runs it on the platform
+that supplies the tool:
+
+```starlark
+load("@rules_go//go:def.bzl", "GO_TOOLCHAIN", "go_sdk_tool")
+
+def _disassemble_impl(ctx):
+    objdump = go_sdk_tool(ctx, "objdump")
+    ctx.actions.run_shell(
+        arguments = [objdump.path, ctx.file.archive.path, ctx.outputs.disassembly.path],
+        command = '"$1" "$2" > "$3"',
+        inputs = [ctx.file.archive],
+        outputs = [ctx.outputs.disassembly],
+        tools = [objdump],
+        toolchain = GO_TOOLCHAIN,
+    )
+
+disassemble = rule(
+    implementation = _disassemble_impl,
+    attrs = {
+        "archive": attr.label(allow_single_file = True),
+        "disassembly": attr.output(),
+    },
+    toolchains = [GO_TOOLCHAIN],
+)
+```
+
+The accessor supplies the executable. Some commands also need a Go
+environment. For example, [`cover -func`][cover-func] can invoke `go list` to
+find package sources. The action needs to provide a Go executable, a suitable
+`GOROOT`, and the package sources.
+
+[cover-func]: https://github.com/golang/go/blob/go1.25.11/src/cmd/cover/func.go#L180-L207
+
+The extension combines requests from all modules. Each SDK builds the
+requested commands from source alongside the rules_go builder so they share
+a Go build cache. Each extra command adds work to a cold bootstrap and can
+break the build if it fails to compile, even when no action uses it.
+
+For development-only tools, make a separate `use_extension` call with
+`dev_dependency = True`. Keep SDK registrations needed by downstream
+modules on the original extension proxy.
+
 ### Configuring `nogo`
 
 The `nogo` tool is a static analyzer for Go code that is run as part of compilation.

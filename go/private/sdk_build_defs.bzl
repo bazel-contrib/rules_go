@@ -48,6 +48,7 @@ def define_sdk_repository_targets(
         go_sdk_srcs = [":srcs"],
         go_sdk_root_file,
         package_list_srcs,
+        tools,
         version):
     go_sdk(
         name = "go_sdk",
@@ -75,6 +76,11 @@ def define_sdk_repository_targets(
         # Output attributes are not configurable, so we use it everywhere.
         out_pack = "pack.exe",
         out_covdata = "covdata.exe",
+        sdk_tools = [
+            tool
+            for tool in tools
+            if tool not in ("pack", "covdata") and native.glob(["src/cmd/{}/*.go".format(tool)], allow_empty = True)
+        ],
         sdk = ":go_sdk",
     )
 

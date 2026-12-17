@@ -47,6 +47,7 @@ load(
     "GoArchive",
     "GoInfo",
     "GoSDK",
+    "GoSDKToolsInfo",
     "get_archive",
     "get_source",
 )
@@ -578,10 +579,28 @@ def _go_tool_binary_impl(ctx):
         name += ".exe"
 
     out = ctx.actions.declare_file(name)
+    suffix = ".exe" if sdk.goos == "windows" else ""
+    extra_tools = {
+        tool: ctx.actions.declare_file("sdk-tools/" + tool + suffix)
+        for tool in ctx.attr.sdk_tools
+    }
+    packages = ["cmd/" + tool for tool in extra_tools]
+    outputs = [out, ctx.outputs.out_pack, ctx.outputs.out_covdata] + extra_tools.values()
     if sdk.goos == "windows":
         # Using pre-declared directory for temporary output as there is no safe
         # way under Windows to create unique temporary dir.
         gotmp = ctx.actions.declare_directory("gotmp")
+        build_sdk_tools = ""
+        if extra_tools:
+            build_sdk_tools = (
+                '{go} build -trimpath -ldflags "-buildid= {ldflags}" -o "{directory}/" {packages}\n' +
+                "if not %ERRORLEVEL% EQU 0 goto cleanup"
+            ).format(
+                go = sdk.go.path.replace("/", "\\"),
+                ldflags = ctx.attr.ldflags,
+                directory = extra_tools.values()[0].dirname,
+                packages = " ".join(packages),
+            )
         cmd = """@echo off
 set GOMAXPROCS={gomaxprocs}
 set GOCACHE=%cd%\\{gotmp}\\gocache
@@ -595,14 +614,16 @@ set GOEXPERIMENT={goexperiment}
 if %ERRORLEVEL% EQU 0 (
   {go} build -trimpath -ldflags \"-buildid='' {ldflags}\" -o {out_covdata} cmd/covdata
 )
-if %ERRORLEVEL% EQU 0 (
-  {go} build -trimpath -ldflags \"-buildid='' {ldflags}\" -o {out} {srcs}
-)
+if not %ERRORLEVEL% EQU 0 goto cleanup
+{build_sdk_tools}
+{go} build -trimpath -ldflags \"-buildid='' {ldflags}\" -o {out} {srcs}
+:cleanup
 set GO_EXIT_CODE=%ERRORLEVEL%
 RMDIR /S /Q "{gotmp}"
 MKDIR "{gotmp}"
 exit /b %GO_EXIT_CODE%
 """.format(
+            build_sdk_tools = build_sdk_tools,
             gotmp = gotmp.path.replace("/", "\\"),
             go = sdk.go.path.replace("/", "\\"),
             goexperiment = sdk.experiments,
@@ -625,7 +646,7 @@ exit /b %GO_EXIT_CODE%
                 transitive = [sdk.headers, sdk.srcs, sdk.tools],
             ),
             toolchain = None,
-            outputs = [out, ctx.outputs.out_pack, ctx.outputs.out_covdata, gotmp],
+            outputs = outputs + [gotmp],
             mnemonic = "GoToolchainBinaryBuild",
             resource_set = _go_tool_binary_resources,
         )
@@ -634,6 +655,10 @@ exit /b %GO_EXIT_CODE%
         args = ctx.actions.args()
         args.add(ctx.outputs.out_pack)
         args.add(ctx.outputs.out_covdata)
+        args.add(len(packages))
+        if packages:
+            args.add(extra_tools.values()[0])
+            args.add_all(packages)
         args.add(out)
         args.add_all(ctx.files.srcs)
 
@@ -670,16 +695,16 @@ exit /b %GO_EXIT_CODE%
                 transitive = [sdk.headers, sdk.srcs, sdk.libs, sdk.tools],
             ),
             toolchain = None,
-            outputs = [out, ctx.outputs.out_pack, ctx.outputs.out_covdata],
+            outputs = outputs,
             execution_requirements = SUPPORTS_PATH_MAPPING_REQUIREMENT,
             mnemonic = "GoToolchainBinaryBuild",
             resource_set = _go_tool_binary_resources,
         )
 
-    return [DefaultInfo(
-        files = depset([out]),
-        executable = out,
-    )]
+    return [
+        DefaultInfo(files = depset([out]), executable = out),
+        GoSDKToolsInfo(tools = dict(extra_tools, pack = ctx.outputs.out_pack, covdata = ctx.outputs.out_covdata)),
+    ]
 
 go_tool_binary = rule(
     implementation = _go_tool_binary_impl,
@@ -696,6 +721,7 @@ go_tool_binary = rule(
         "ldflags": attr.string(
             doc = "Raw value to pass to go build via -ldflags without tokenization",
         ),
+        "sdk_tools": attr.string_list(),
         "out_pack": attr.output(),
         "out_covdata": attr.output(),
         "_binary_wrapper": attr.label(
