@@ -158,6 +158,7 @@ bzl_library(
         "//go/private:mode",
         "//go/private:platforms",
         "//go/private:providers",
+        "@io_bazel_rules_nogo//:scope.bzl",
     ],
 )
 

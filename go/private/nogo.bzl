@@ -39,9 +39,12 @@ def _go_register_nogo_impl(ctx):
         """
 INCLUDES = {includes}
 EXCLUDES = {excludes}
+CONFIGURED = {configured}
 """.format(
             includes = _scope_list_repr(ctx.attr.includes),
             excludes = _scope_list_repr(ctx.attr.excludes),
+            # Whether a nogo other than the noop default_nogo is registered.
+            configured = Label(ctx.attr.nogo) != Label(DEFAULT_NOGO),
         ),
         executable = False,
     )
