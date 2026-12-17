@@ -488,6 +488,12 @@ func (act *action) execOnce() {
 		AllObjectFacts:    func() []analysis.ObjectFact { return act.pkg.facts.AllObjectFacts(factFilter) },
 		TypesSizes:        typesSizes,
 	}
+	pass.ReadFile = func(filename string) ([]byte, error) {
+		if err := checkReadable(pass, filename); err != nil {
+			return nil, err
+		}
+		return os.ReadFile(filename)
+	}
 	act.pass = pass
 
 	var err error
@@ -508,6 +514,28 @@ func (act *action) execOnce() {
 		}
 	}
 	act.err = err
+}
+
+// checkReadable is CheckReadable from golang.org/x/tools/internal/analysis/driverutil,
+// which unitchecker and checker use to enforce the Pass.ReadFile policy. It avoids
+// f.FileStart and slices, which need Go 1.20 and 1.21.
+func checkReadable(pass *analysis.Pass, filename string) error {
+	for _, name := range pass.OtherFiles {
+		if name == filename {
+			return nil
+		}
+	}
+	for _, name := range pass.IgnoredFiles {
+		if name == filename {
+			return nil
+		}
+	}
+	for _, f := range pass.Files {
+		if pass.Fset.File(f.Pos()).Name() == filename {
+			return nil
+		}
+	}
+	return fmt.Errorf("Pass.ReadFile: %s is not among OtherFiles, IgnoredFiles, or names of Files", filename)
 }
 
 // load parses and type checks the source code in each file in filenames.
