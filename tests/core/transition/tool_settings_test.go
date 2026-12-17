@@ -216,7 +216,7 @@ func nogoGoOptions(t *testing.T, target string, flags ...string) []string {
 		t.Fatalf("bazel build %s: %v", target, err)
 	}
 
-	query := fmt.Sprintf("deps(%s) intersect //:my_nogo_actual", target)
+	query := fmt.Sprintf("deps(%s) intersect //:my_nogo", target)
 	out, err := bazel_testing.BazelOutput(append(
 		[]string{"cquery", "--output=jsonproto", query},
 		flags...,
@@ -226,12 +226,12 @@ func nogoGoOptions(t *testing.T, target string, flags ...string) []string {
 	}
 	hashes := extractConfigHashes(t, bytes.TrimSpace(out))
 	if len(hashes) == 0 {
-		t.Fatalf("%s does not depend on //:my_nogo_actual", target)
+		t.Fatalf("%s does not depend on //:my_nogo", target)
 	}
 	if len(hashes) > 1 {
 		// bazel config only reports the options the configs differ in.
 		if diff := getGoOptions(t, hashes...); len(diff) != 0 {
-			t.Fatalf("%s depends on //:my_nogo_actual in configs differing in: %s",
+			t.Fatalf("%s depends on //:my_nogo in configs differing in: %s",
 				target, strings.Join(diff, ", "))
 		}
 	}
@@ -537,8 +537,8 @@ func execToolConfig(t *testing.T) string {
 
 // nogoConfig returns the hash of the configuration of nogo.
 func nogoConfig(t *testing.T) string {
-	return singleConfigHash(t, "deps(//:plain) intersect //:my_nogo_actual",
-		"expected //:plain to depend on //:my_nogo_actual in exactly one configuration, got %d")
+	return singleConfigHash(t, "deps(//:plain) intersect //:my_nogo",
+		"expected //:plain to depend on //:my_nogo in exactly one configuration, got %d")
 }
 
 // singleConfigHash returns the configuration hash of the targets matched by

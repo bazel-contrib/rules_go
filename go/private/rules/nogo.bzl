@@ -119,33 +119,19 @@ _nogo = go_rule(
     cfg = go_tool_transition,
 )
 
-def nogo(name, visibility = None, **kwargs):
-    actual_name = "%s_actual" % name
-
+def nogo(name, **kwargs):
     # With --use_top_level_targets_for_symlinks, which is enabled by default in
     # Bazel 6.0.0, self-transitioning top-level targets prevent the bazel-bin
     # convenience symlink from being created. Since nogo targets are of this
     # type, their presence would trigger this behavior. Work around this by
     # excluding them from wildcards - they are still transitively built as a
     # tool dependency of every Go target.
-    #
-    # The alias needs the tag too: a wildcard that matches it builds the nogo
-    # binary anyway, in a configuration derived from the target configuration
-    # rather than the exec configuration Go targets build it in.
     kwargs.setdefault("tags", [])
     if "manual" not in kwargs["tags"]:
         kwargs["tags"].append("manual")
 
-    native.alias(
-        name = name,
-        actual = actual_name,
-        tags = kwargs["tags"],
-        visibility = visibility,
-    )
-
     _nogo(
-        name = actual_name,
-        visibility = visibility,
+        name = name,
         **kwargs
     )
 
