@@ -1,4 +1,5 @@
 load("@io_bazel_rules_go//go/tools/bazel_testing:def.bzl", "go_bazel_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 go_bazel_test(
     name = "go_download_sdk_test",
@@ -10,4 +11,13 @@ go_bazel_test(
     name = "bootstrap_determinism_test",
     size = "large",
     srcs = ["bootstrap_determinism_test.go"],
+)
+
+sh_test(
+    name = "binary_wrapper_test",
+    size = "small",
+    srcs = ["binary_wrapper_test.sh"],
+    args = ["$(rootpath //go/private/rules:binary_wrapper.sh)"],
+    data = ["//go/private/rules:binary_wrapper.sh"],
+    target_compatible_with = ["@platforms//os:linux"],
 )
