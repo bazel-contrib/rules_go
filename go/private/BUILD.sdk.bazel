@@ -1,3 +1,4 @@
+{sdk_tools_load}
 load("@io_bazel_rules_go//go/private:sdk_build_defs.bzl", "STDLIB_SRCS_EXCLUDE", "define_sdk_repository_targets")
 
 package(default_visibility = ["//visibility:public"])
@@ -71,5 +72,6 @@ define_sdk_repository_targets(
     gofips140 = {gofips140},
     goos = "{goos}",
     package_list_srcs = [":srcs"],
+    tools = {tools},
     version = "{version}",
 )

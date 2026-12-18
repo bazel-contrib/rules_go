@@ -160,11 +160,19 @@ _COMMON_EXEC_PLATFORMS = [
 _MAX_NUM_TOOLCHAINS = 9999
 _TOOLCHAIN_INDEX_PAD_LENGTH = len(str(_MAX_NUM_TOOLCHAINS))
 
-def _go_sdk_impl(ctx):
+def _go_sdk_impl(mctx):
+    tools = {}
+    for module in mctx.modules:
+        for tag in module.tags.tools:
+            for name in tag.names:
+                if not name.isalnum():
+                    fail("invalid Go SDK command '{}' requested by {}".format(name, module.name))
+                tools[name] = None
+
     nogo = DEFAULT_NOGO
     nogo_includes = NOGO_DEFAULT_INCLUDES
     nogo_excludes = NOGO_DEFAULT_EXCLUDES
-    for module in ctx.modules:
+    for module in mctx.modules:
         if not module.is_root or not module.tags.nogo:
             continue
         if len(module.tags.nogo) > 1:
@@ -196,7 +204,7 @@ def _go_sdk_impl(ctx):
     )
 
     multi_version_module = {}
-    for module in ctx.modules:
+    for module in mctx.modules:
         if module.name in multi_version_module:
             multi_version_module[module.name] = True
         else:
@@ -206,12 +214,12 @@ def _go_sdk_impl(ctx):
     # The order follows bazel's iteration over modules (the toolchains declared by the root module are considered first).
     # We know that at least `go_default_sdk` (which is declared by the `rules_go` module itself) is host compatible.
     first_host_compatible_toolchain = None
-    host_detected_goos, host_detected_goarch = detect_host_platform(ctx)
+    host_detected_goos, host_detected_goarch = detect_host_platform(mctx)
     toolchains = []
 
     all_sdks_by_version = {}
     used_sdks_by_version = {}
-    facts = getattr(ctx, "facts", {})
+    facts = getattr(mctx, "facts", {})
 
     def get_sdks_by_version_cached(version):
         # Avoid a download without a known digest in the SDK repo rule by fetching the SDKs filename
@@ -228,7 +236,7 @@ def _go_sdk_impl(ctx):
             # resolution. We must not break those builds.
             if not all_sdks_by_version:
                 all_sdks_by_version.clear()
-                all_sdks_by_version.update(fetch_sdks_by_version(ctx, allow_fail = True) or {
+                all_sdks_by_version.update(fetch_sdks_by_version(mctx, allow_fail = True) or {
                     "fetch_failed_but_should_not_fetch_again_sentinel": [],
                 })
             sdks = all_sdks_by_version.get(version)
@@ -240,7 +248,7 @@ def _go_sdk_impl(ctx):
         used_sdks_by_version[version] = sdks
         return sdks
 
-    for module in ctx.modules:
+    for module in mctx.modules:
         # Apply wrapped toolchains first to override specific platforms from the
         # default toolchain or any downloads.
         for index, wrap_tag in enumerate(module.tags.wrap):
@@ -256,6 +264,7 @@ def _go_sdk_impl(ctx):
                 root_files = wrap_tag.root_files,
                 version = wrap_tag.version,
                 experiments = wrap_tag.experiments,
+                bzlmod_sdk_tools = True,
                 gofips140 = wrap_tag.gofips140,
             )
             toolchains.append(struct(
@@ -275,9 +284,9 @@ def _go_sdk_impl(ctx):
             if from_file_tag.go_mod and from_file_tag.go_work:
                 fail("go_sdk.from_file: either go_mod or go_work must be specified, but not both")
             elif from_file_tag.go_mod:
-                version = version_from_go_mod(ctx, from_file_tag.go_mod)
+                version = version_from_go_mod(mctx, from_file_tag.go_mod)
             elif from_file_tag.go_work:
-                version = version_from_go_work(ctx, from_file_tag.go_work)
+                version = version_from_go_work(mctx, from_file_tag.go_work)
             else:
                 fail("go_sdk.from_file: either go_mod or go_work must be specified")
 
@@ -393,6 +402,7 @@ def _go_sdk_impl(ctx):
                 name = name,
                 version = host_tag.version,
                 experiments = host_tag.experiments,
+                bzlmod_sdk_tools = True,
                 gofips140 = host_tag.gofips140,
             )
 
@@ -416,6 +426,7 @@ def _go_sdk_impl(ctx):
     # were registered using register_toolchains in their MODULE.bazel files.
     go_multiple_toolchains(
         name = "go_toolchains",
+        sdk_tools = sorted(tools),
         prefixes = [
             _toolchain_prefix(index, toolchain.sdk_repo)
             for index, toolchain in enumerate(toolchains)
@@ -432,9 +443,9 @@ def _go_sdk_impl(ctx):
     }
 
     # See get_sdks_by_version_cached above for details on these facts.
-    if hasattr(ctx, "facts"):
+    if hasattr(mctx, "facts"):
         kwargs["facts"] = used_sdks_by_version
-    return ctx.extension_metadata(**kwargs)
+    return mctx.extension_metadata(**kwargs)
 
 def _check_nogo_scope(scope, nogo_tag):
     # Validate that the scope references a valid, visible repository.
@@ -490,6 +501,7 @@ def _download_sdk(*, get_sdks_by_version, name, goos, goarch, download_tag):
         goarch = goarch,
         sdks = sdks,
         experiments = download_tag.experiments,
+        bzlmod_sdk_tools = True,
         gofips140 = download_tag.gofips140,
         patches = download_tag.patches,
         patch_strip = download_tag.patch_strip,
@@ -505,6 +517,10 @@ go_sdk = module_extension(
         "download": _download_tag,
         "host": _host_tag,
         "nogo": _nogo_tag,
+        "tools": tag_class(
+            doc = "Request commands built from Go SDK sources.",
+            attrs = {"names": attr.string_list(mandatory = True)},
+        ),
         "wrap": _wrap_tag,
         "from_file": _from_file_tag,
     },
