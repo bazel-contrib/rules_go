@@ -104,6 +104,7 @@ go_config(
     linkmode = "//go/config:linkmode",
     msan = "//go/config:msan",
     pgoprofile = "//go/config:pgoprofile",
+    pipelined_compilation = "//go/config:pipelined_compilation",
     pure = "//go/config:pure",
     race = "//go/config:race",
     stamp = select({
