@@ -140,6 +140,7 @@ lines_sorted_test(
 exports_files([
     "AUTHORS",
     "LICENSE.txt",
+    "go.mod",
 ])
 
 go_info()
