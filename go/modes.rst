@@ -97,6 +97,14 @@ or using `Bazel configuration transitions`_.
 | but adds time to the initial build. Leave false unless you want to use       |
 | golangci-lint or another tool that relies on GOPACKAGESDRIVER.               |
 +------------------------+---------------------+-------------------------------+
+| :param:`pipelined_compilation` :type:`bool`  | :value:`false`                |
++------------------------+---------------------+-------------------------------+
+| Compiles the export data of each package in a separate action, so that       |
+| dependent packages can be compiled before the package's function bodies      |
+| are compiled. This shortens the critical path of the build at the cost of    |
+| running the compiler's frontend twice for each package. Requires Go 1.28 or  |
+| later and has no effect on packages that use cgo.                            |
++------------------------+---------------------+-------------------------------+
 
 Platforms
 ---------

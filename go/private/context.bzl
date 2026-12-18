@@ -601,6 +601,7 @@ default_go_config_info = GoConfigInfo(
     arm = None,
     pgoprofile = None,
     export_stdlib = False,
+    pipelined_compilation = False,
 )
 
 def _cc_runtime_libs_for_mode(mode, cgo_tools):
@@ -814,6 +815,7 @@ def go_context(
         coverage_enabled = ctx.configuration.coverage_enabled,
         coverage_instrumented = ctx.coverage_instrumented(),
         export_stdlib = go_config_info.export_stdlib,
+        pipelined_compilation = go_config_info.pipelined_compilation,
         env = env,
         # Path mapping can't map the values of environment variables, so we pass GOROOT to the action
         # via an argument instead in builder_args. We need to drop it from the environment to get cache
@@ -1145,6 +1147,7 @@ def _go_config_impl(ctx):
         arm = ctx.attr.arm,
         pgoprofile = pgoprofile,
         export_stdlib = ctx.attr.export_stdlib[BuildSettingInfo].value,
+        pipelined_compilation = ctx.attr.pipelined_compilation[BuildSettingInfo].value,
     )
     validate_mode(go_config_info)
 
@@ -1203,6 +1206,10 @@ go_config = rule(
         ),
         "export_stdlib": attr.label(
             mandatory = False,
+            providers = [BuildSettingInfo],
+        ),
+        "pipelined_compilation": attr.label(
+            mandatory = True,
             providers = [BuildSettingInfo],
         ),
         "force_pic": attr.bool(mandatory = True),
