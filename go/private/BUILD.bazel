@@ -145,7 +145,13 @@ bzl_library(
     name = "nogo",
     srcs = ["nogo.bzl"],
     visibility = ["//go:__subpackages__"],
-    deps = ["//go/private/skylib/lib:versions"],
+)
+
+bzl_library(
+    name = "nogo_flag",
+    srcs = ["nogo_flag.bzl"],
+    visibility = ["//go:__subpackages__"],
+    deps = ["@io_bazel_rules_go_bazel_features//:features"],
 )
 
 bzl_library(
