@@ -109,15 +109,19 @@ func ResolvePaths(pak *packages.Package, prf PathResolverFunc) error {
 
 // FilterFilesForBuildTags filters the source files given the current build
 // tags.
-func FilterFilesForBuildTags(pak *packages.Package) {
-	pak.CompiledGoFiles = filterSourceFilesForTags(pak.CompiledGoFiles)
+func FilterFilesForBuildTags(pak *packages.Package, overlays map[string][]byte) {
+	pak.CompiledGoFiles = filterSourceFilesForTags(pak.CompiledGoFiles, overlays)
 }
 
-func filterTestSuffix(pkg *packages.Package, files []string) (err error, testFiles []string, xTestFiles, nonTestFiles []string) {
+func filterTestSuffix(pkg *packages.Package, files []string, overlays map[string][]byte) (err error, testFiles []string, xTestFiles, nonTestFiles []string) {
 	for _, filename := range files {
 		if strings.HasSuffix(filename, "_test.go") {
 			fset := token.NewFileSet()
-			f, err := parser.ParseFile(fset, filename, nil, parser.PackageClauseOnly)
+			var overlayReader io.Reader
+			if content, ok := overlays[filename]; ok {
+				overlayReader = bytes.NewReader(content)
+			}
+			f, err := parser.ParseFile(fset, filename, overlayReader, parser.PackageClauseOnly)
 			if err != nil {
 				return err, nil, nil, nil
 			}
@@ -133,15 +137,15 @@ func filterTestSuffix(pkg *packages.Package, files []string) (err error, testFil
 	return
 }
 
-func MoveTestFiles(pkg *packages.Package) *packages.Package {
-	err, tgf, xtgf, gf := filterTestSuffix(pkg, pkg.GoFiles)
+func MoveTestFiles(pkg *packages.Package, overlays map[string][]byte) *packages.Package {
+	err, tgf, xtgf, gf := filterTestSuffix(pkg, pkg.GoFiles, overlays)
 	if err != nil {
 		return nil
 	}
 
 	pkg.GoFiles = append(gf, tgf...)
 
-	err, ctgf, cxtgf, cgf := filterTestSuffix(pkg, pkg.CompiledGoFiles)
+	err, ctgf, cxtgf, cgf := filterTestSuffix(pkg, pkg.CompiledGoFiles, overlays)
 	if err != nil {
 		return nil
 	}
@@ -183,6 +187,7 @@ func (fp *FlatPackage) IsStdlib() bool {
 // to allow modification of package imports without modifying disk files.
 func ResolveImports(pkg *packages.Package, resolve ResolvePkgFunc, overlays map[string][]byte) error {
 	fset := token.NewFileSet()
+	var nonTestFileName, nonTestPkgName, fallbackName string
 
 	for _, file := range pkg.CompiledGoFiles {
 		// Only assign overlayContent when an overlay for the file exists, since ParseFile checks by type.
@@ -196,9 +201,16 @@ func ResolveImports(pkg *packages.Package, resolve ResolvePkgFunc, overlays map[
 		if err != nil {
 			return err
 		}
-		// If the name is not provided, fetch it from the sources
 		if pkg.Name == "" {
-			pkg.Name = f.Name.Name
+			if fallbackName == "" {
+				fallbackName = f.Name.Name
+			}
+			if nonTestFileName == "" && !strings.HasSuffix(file, "_test.go") {
+				nonTestFileName = f.Name.Name
+			}
+			if nonTestPkgName == "" && !strings.HasSuffix(f.Name.Name, "_test") {
+				nonTestPkgName = f.Name.Name
+			}
 		}
 
 		for _, rawImport := range f.Imports {
@@ -217,6 +229,17 @@ func ResolveImports(pkg *packages.Package, resolve ResolvePkgFunc, overlays map[
 			if impPkg := resolve(imp); impPkg != nil {
 				pkg.Imports[imp] = impPkg
 			}
+		}
+	}
+
+	if pkg.Name == "" {
+		switch {
+		case nonTestFileName != "":
+			pkg.Name = nonTestFileName
+		case nonTestPkgName != "":
+			pkg.Name = nonTestPkgName
+		default:
+			pkg.Name = fallbackName
 		}
 	}
 
