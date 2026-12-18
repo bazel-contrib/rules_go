@@ -72,14 +72,13 @@ def define_sdk_repository_targets(
         srcs = ["@io_bazel_rules_go//go/tools/builders:builder_srcs"],
         exec_compatible_with = exec_compatible_with,
         ldflags = "-X main.rulesGoStdlibPrefix={}".format(RULES_GO_STDLIB_PREFIX),
-        # The .exe suffix is required on Windows and harmless on other platforms.
-        # Output attributes are not configurable, so we use it everywhere.
+        # Keep the existing output labels, including on Unix.
         out_pack = "pack.exe",
         out_covdata = "covdata.exe",
         sdk_tools = [
             tool
             for tool in tools
-            if tool not in ("pack", "covdata") and native.glob(["src/cmd/{}/*.go".format(tool)], allow_empty = True)
+            if native.glob(["src/cmd/{}/*.go".format(tool)], allow_empty = True)
         ],
         sdk = ":go_sdk",
     )
