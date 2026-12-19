@@ -71,6 +71,9 @@ By default, Go SDK repositories are created with mangled names and are not expec
 For build actions, toolchain resolution is used to select the appropriate SDK for a given target.
 [`go_cross_binary`](rules.md#go_cross_binary) can be used to influence the outcome of the resolution.
 
+To run an SDK command such as `objdump` in a build action, declare
+`@rules_go//go:toolchain` and use its [`sdk_commands` dictionary](/go/toolchains.rst#using-go-sdk-commands-in-actions).
+
 The `go` tool of the SDK registered for the host is available via the `@rules_go//go` target.
 Prefer running it via this target over running `go` directly to ensure that all developers use the same version.
 The `@rules_go//go` target can be used in scripts executed via `bazel run`, but cannot be used in build actions.

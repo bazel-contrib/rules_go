@@ -27,16 +27,16 @@ def baseline_coverage_kwargs(go, ctx, sources):
     reports 100% rather than 0%.
     See https://github.com/bazelbuild/bazel/issues/5716.
 
-    Returns empty kwargs, leaving Bazel's stub in place, when the running Bazel
-    is too old to accept a baseline, when the build is not collecting coverage,
-    or when --instrumentation_filter excludes this target. Nothing is emitted on
-    an ordinary build.
+    Returns empty kwargs if Bazel cannot accept a baseline, coverage is
+    disabled, --instrumentation_filter excludes this target, or the toolchain
+    has no covdata executable.
 
     Args:
         go: the Go context.
         ctx: the rule context.
         sources: the rule's `srcs`, matching what is declared to
-            coverage_common.instrumented_files_info as source attributes.
+            coverage_common.instrumented_files_info as source attributes. The
+            report covers Go files whose build constraints match the target.
 
     Returns:
         A dict to splat into coverage_common.instrumented_files_info.
@@ -45,31 +45,19 @@ def baseline_coverage_kwargs(go, ctx, sources):
         return {}
     if not go.coverage_enabled or not go.coverage_instrumented:
         return {}
-    if not go.toolchain._covdata:
+    covdata = go.toolchain.sdk_commands.get("covdata")
+    if not covdata:
         # A custom toolchain without a covdata tool cannot decode the coverage
         # meta-data this action's cover invocation emits.
         return {}
 
     out_lcov = go.declare_file(go, name = ctx.label.name, ext = ".baseline.lcov")
-    _emit_baseline_coverage(go, ctx, sources = sources, out_lcov = out_lcov)
-    return {"baseline_coverage_files": [out_lcov]}
-
-def _emit_baseline_coverage(go, ctx, *, sources, out_lcov):
-    """Emits the action that writes every coverable line in sources at count zero.
-
-    Args:
-        go: the Go context.
-        ctx: the rule context.
-        sources: candidate source files. Non-Go files are ignored, as are Go
-            files excluded by build constraints.
-        out_lcov: the File to write the LCOV tracefile to.
-    """
     sdk = go.sdk
     go_srcs = [src for src in sources if src.extension == "go"]
 
     args = go.builder_args(go)
     args.add_all(go_srcs, before_each = "-src")
-    args.add("-covdata", go.toolchain._covdata)
+    args.add("-covdata", covdata)
     args.add("-importpath", go.importpath)
     args.add("-o", out_lcov)
 
@@ -84,7 +72,7 @@ def _emit_baseline_coverage(go, ctx, *, sources, out_lcov):
     )
 
     go.actions.run(
-        inputs = depset(go_srcs + [go.toolchain._covdata], transitive = [sdk.headers, sdk.tools]),
+        inputs = depset(go_srcs + [covdata], transitive = [sdk.headers, sdk.tools]),
         outputs = [out_lcov],
         mnemonic = "GoBaselineCoverage",
         executable = go.toolchain._builder,
@@ -93,3 +81,4 @@ def _emit_baseline_coverage(go, ctx, *, sources, out_lcov):
         execution_requirements = execution_requirements,
         toolchain = GO_TOOLCHAIN_LABEL,
     )
+    return {"baseline_coverage_files": [out_lcov]}

@@ -310,6 +310,55 @@ this attribute. Use ``go_context`` to gain access to `the context`_.
     )
 
 
+Using Go SDK commands in actions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The resolved Go toolchain's ``sdk_commands`` dictionary maps each command name
+(such as ``"cover"`` or ``"objdump"``) to an executable ``File`` for the
+action's execution platform. This rule uses ``cover`` to instrument a Go
+source file. Under Bzlmod, use ``@rules_go//go:toolchain`` as the label
+in the example.
+
+.. code:: bzl
+
+    _GO_TOOLCHAIN = Label("@io_bazel_rules_go//go:toolchain")
+
+    def _instrument_impl(ctx):
+        args = ctx.actions.args()
+        args.add("-mode=set")
+        args.add("-o", ctx.outputs.out)
+        args.add(ctx.file.src)
+        ctx.actions.run(
+            executable = ctx.toolchains[_GO_TOOLCHAIN].sdk_commands["cover"],
+            arguments = [args],
+            inputs = [ctx.file.src],
+            outputs = [ctx.outputs.out],
+            toolchain = _GO_TOOLCHAIN,
+        )
+
+    instrument = rule(
+        implementation = _instrument_impl,
+        attrs = {
+            "src": attr.label(allow_single_file = [".go"], mandatory = True),
+            "out": attr.output(mandatory = True),
+        },
+        toolchains = [_GO_TOOLCHAIN],
+    )
+
+To run this action in an execution group named ``"instrument"``, declare
+``exec_groups = {"instrument": exec_group(toolchains = [_GO_TOOLCHAIN])}``
+on the rule. Look up ``sdk_commands`` on
+``ctx.exec_groups["instrument"].toolchains[_GO_TOOLCHAIN]`` and pass
+``exec_group = "instrument"`` to ``ctx.actions.run``.
+
+Toolchains created by rules_go expose commands with sources in the selected
+SDK's ``src/cmd`` directory. Bazel builds ``pack`` and ``covdata`` with the
+rules_go builder. Bazel builds each other command when an action needs it.
+
+Declare any additional files and tools the invocation reads at runtime.
+For example, ``cover -func`` can run ``go list`` to find package sources.
+
+
 Rules and functions
 -------------------
 
@@ -687,7 +736,8 @@ Fields
 +--------------------------------+-----------------------------------------------------------------+
 | :param:`toolchain`             | :type:`ToolchainInfo`                                           |
 +--------------------------------+-----------------------------------------------------------------+
-| The underlying toolchain. This should be considered an opaque type subject to change.            |
+| For the public ``sdk_commands`` field, see `Using Go SDK commands in actions`_.                  |
+| Other toolchain fields are subject to change.                                                    |
 +--------------------------------+-----------------------------------------------------------------+
 | :param:`sdk`                   | :type:`GoSDK`                                                   |
 +--------------------------------+-----------------------------------------------------------------+
