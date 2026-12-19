@@ -8,7 +8,8 @@ load(
 
 exports_files([
     "library.bzl",
-    "binary_wrapper.sh",
+    "sdk_builder.bat",
+    "sdk_builder.sh",
 ])
 
 [
@@ -104,6 +105,18 @@ bzl_library(
     srcs = ["sdk.bzl"],
     visibility = ["//go:__subpackages__"],
     deps = ["//go/private:providers"],
+)
+
+bzl_library(
+    name = "sdk_builder",
+    srcs = ["sdk_builder.bzl"],
+    visibility = ["//go:__subpackages__"],
+    deps = [
+        ":transition",
+        "//go/private:common",
+        "//go/private:providers",
+        "@bazel_skylib//rules:common_settings",
+    ],
 )
 
 bzl_library(

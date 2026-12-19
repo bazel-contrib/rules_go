@@ -51,19 +51,6 @@ def baseline_coverage_kwargs(go, ctx, sources):
         return {}
 
     out_lcov = go.declare_file(go, name = ctx.label.name, ext = ".baseline.lcov")
-    _emit_baseline_coverage(go, ctx, sources = sources, out_lcov = out_lcov)
-    return {"baseline_coverage_files": [out_lcov]}
-
-def _emit_baseline_coverage(go, ctx, *, sources, out_lcov):
-    """Emits the action that writes every coverable line in sources at count zero.
-
-    Args:
-        go: the Go context.
-        ctx: the rule context.
-        sources: candidate source files. Non-Go files are ignored, as are Go
-            files excluded by build constraints.
-        out_lcov: the File to write the LCOV tracefile to.
-    """
     sdk = go.sdk
     go_srcs = [src for src in sources if src.extension == "go"]
 
@@ -93,3 +80,4 @@ def _emit_baseline_coverage(go, ctx, *, sources, out_lcov):
         execution_requirements = execution_requirements,
         toolchain = GO_TOOLCHAIN_LABEL,
     )
+    return {"baseline_coverage_files": [out_lcov]}
