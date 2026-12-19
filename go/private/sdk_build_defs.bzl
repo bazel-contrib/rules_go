@@ -78,10 +78,8 @@ def define_sdk_repository_targets(
     )
 
     declare_go_toolchains(
-        builder = ":builder_reset",
-        covdata = ":covdata_reset",
+        builder = ":builder",
         exec_goos = goos,
-        pack = ":pack_reset",
         sdk = ":go_sdk",
     )
 

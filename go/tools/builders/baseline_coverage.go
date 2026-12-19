@@ -236,9 +236,9 @@ func coverableLines(goenv *env, covdataPath, importPath, workDir string, goSrcs 
 
 // coverLinePattern matches one block line of a coverage profile. It is copied
 // verbatim from bzltestutil's converter, which parses the same text format for
-// measured coverage, so that both readers accept exactly the same input. The
-// pattern cannot be shared: builder is a go_tool_binary restricted to the
-// standard library, and bzltestutil imports coverdata.
+// measured coverage, so that both readers accept exactly the same input.
+// The builder can only import standard library packages. bzltestutil imports
+// coverdata.
 //
 // The greedy path group is what allows a source path to contain a space, which
 // splitting on whitespace would break.

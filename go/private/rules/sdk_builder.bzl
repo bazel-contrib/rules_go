@@ -16,202 +16,147 @@
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("//go/private:common.bzl", "RULES_GO_STDLIB_PREFIX", "SUPPORTS_PATH_MAPPING_REQUIREMENT")
-load("//go/private:providers.bzl", "GoSDK")
-load(":transition.bzl", "non_go_reset_target")
+load("//go/private:providers.bzl", "GoSDK", "GoSDKCommandsInfo")
+load(":transition.bzl", "non_go_tool_transition")
 
-# go build runs up to GOMAXPROCS compiles at once, so the action reserves that many cores.
-_GO_TOOL_BINARY_PROCS = 4
+_SH_TOOLCHAIN = Label("@bazel_tools//tools/sh:toolchain_type")
+_BUILD_PROCS = 4
 
-def _go_tool_binary_resources(_os, _inputs_size):
-    return {"cpu": _GO_TOOL_BINARY_PROCS}
+# Compile these with the builder to share its Go cache. Give other commands
+# separate actions so only actions using a command pay to compile it.
+_BOOTSTRAP_COMMANDS = ["pack", "covdata"]
 
-def _go_tool_binary_impl(ctx):
-    # Keep in mind that the actions registered by this rule may not be
-    # sandboxed, so care must be taken to make them hermetic, for example by
-    # preventing `go build` from searching for go.mod or downloading a
-    # different toolchain version.
-    #
-    # A side effect of the usage of GO111MODULE below is that the absolute
-    # path to the sources is included in the buildid, which would make the
-    # resulting binary non-reproducible. We thus need to blank it out.
-    # https://github.com/golang/go/blob/583d750fa119d504686c737be6a898994b674b69/src/cmd/go/internal/load/pkg.go#L1764-L1766
-    # https://github.com/golang/go/blob/583d750fa119d504686c737be6a898994b674b69/src/cmd/go/internal/work/exec.go#L284
+def _resources(_os, _inputs_size):
+    return {"cpu": _BUILD_PROCS}
 
+def _build_commands(ctx, commands, builder = None):
     sdk = ctx.attr.sdk[GoSDK]
-    name = ctx.label.name
-    if sdk.goos == "windows":
-        name += ".exe"
+    sdk_inputs = ctx.attr.sdk[DefaultInfo].files
+    windows = sdk.goos == "windows"
 
-    out = ctx.actions.declare_file(name)
-    if sdk.goos == "windows":
-        # Using pre-declared directory for temporary output as there is no safe
-        # way under Windows to create unique temporary dir.
-        gotmp = ctx.actions.declare_directory("gotmp")
-        cmd = """@echo off
-set GOMAXPROCS={gomaxprocs}
-set GOCACHE=%cd%\\{gotmp}\\gocache
-set GOPATH=%cd%"\\{gotmp}\\gopath
-set GOTOOLCHAIN=local
-set GO111MODULE=off
-set GOTELEMETRY=off
-set GOENV=off
-set GOEXPERIMENT={goexperiment}
-{go} build -trimpath -ldflags \"-buildid='' {ldflags}\" -o {out_pack} cmd/pack
-if %ERRORLEVEL% EQU 0 (
-  {go} build -trimpath -ldflags \"-buildid='' {ldflags}\" -o {out_covdata} cmd/covdata
-)
-if %ERRORLEVEL% EQU 0 (
-  {go} build -trimpath -ldflags \"-buildid='' {ldflags}\" -o {out} {srcs}
-)
-set GO_EXIT_CODE=%ERRORLEVEL%
-RMDIR /S /Q "{gotmp}"
-MKDIR "{gotmp}"
-exit /b %GO_EXIT_CODE%
-""".format(
-            gotmp = gotmp.path.replace("/", "\\"),
-            go = sdk.go.path.replace("/", "\\"),
-            goexperiment = sdk.experiments,
-            gomaxprocs = _GO_TOOL_BINARY_PROCS,
-            out = out.path,
-            out_pack = ctx.outputs.out_pack.path,
-            out_covdata = ctx.outputs.out_covdata.path,
-            srcs = " ".join([f.path for f in ctx.files.srcs]),
-            ldflags = ctx.attr.ldflags,
-        )
-        bat = ctx.actions.declare_file(name + ".bat")
-        ctx.actions.write(
-            output = bat,
-            content = cmd,
-        )
-        ctx.actions.run(
-            executable = bat,
-            tools = depset(
-                ctx.files.srcs + [sdk.go],
-                transitive = [sdk.headers, sdk.srcs, sdk.tools],
-            ),
-            toolchain = None,
-            outputs = [out, ctx.outputs.out_pack, ctx.outputs.out_covdata, gotmp],
-            mnemonic = "GoToolchainBinaryBuild",
-            resource_set = _go_tool_binary_resources,
-        )
+    wrapper = ctx.file._bat_wrapper if windows else ctx.file._sh_wrapper
+    shell = None
+    if not windows and ctx.attr._use_sh_toolchain[BuildSettingInfo].value:
+        shell = ctx.toolchains[_SH_TOOLCHAIN]
+
+    outputs = commands.values()
+    srcs = []
+    ldflags = "-buildid="
+    if builder:
+        srcs = ctx.files._builder_srcs
+        outputs = [builder] + outputs
+        ldflags += " -X main.rulesGoStdlibPrefix=" + RULES_GO_STDLIB_PREFIX
+
+    # With GO111MODULE=off the builder's absolute source directory would
+    # enter the build ID even with -trimpath. Leave the build ID empty.
+    env = {
+        "CGO_ENABLED": "0",
+        "GO111MODULE": "off",
+        "GOARCH": sdk.goarch,
+        "GOENV": "off",
+        "GOEXPERIMENT": sdk.experiments,
+        "GOFLAGS": '-trimpath "-ldflags={}"'.format(ldflags),
+        "GOMAXPROCS": str(_BUILD_PROCS),
+        "GOOS": sdk.goos,
+        "GOTELEMETRY": "off",
+        "GOTOOLCHAIN": "local",
+        "SDK_PACKAGES": " ".join(["cmd/" + name for name in commands]),
+    }
+
+    out = outputs[0]
+    args = ctx.actions.args()
+    if shell:
+        args.add(wrapper)
+    if windows:
+        # Keep %* available for the batch file's "go build -o" arguments.
+        env["GO_BINARY"] = sdk.go.path.replace("/", "\\")
+        outputs.append(ctx.actions.declare_directory(out.basename + ".gotmp", sibling = out))
     else:
-        # Pass (potentially) generated files in via args to support path mapping.
-        args = ctx.actions.args()
-        args.add(ctx.outputs.out_pack)
-        args.add(ctx.outputs.out_covdata)
-        args.add(out)
-        args.add_all(ctx.files.srcs)
+        args.add(sdk.go)
+    args.add(out)
+    args.add_all(srcs)
 
-        setting = ctx.attr._use_sh_toolchain_for_bootstrap_process_wrapper[BuildSettingInfo].value
-        sh_toolchain = ctx.toolchains["@bazel_tools//tools/sh:toolchain_type"]
-        binary_wrapper = ctx.file._binary_wrapper
-        if setting and sh_toolchain:
-            binary_wrapper = ctx.actions.declare_file(name + "_binary_wrapper.sh")
-            ctx.actions.expand_template(
-                template = ctx.file._binary_wrapper,
-                output = binary_wrapper,
-                is_executable = True,
-                substitutions = {
-                    "#!/usr/bin/env bash": "#!{}".format(sh_toolchain.path),
-                },
-            )
+    ctx.actions.run(
+        executable = shell.path if shell else wrapper,
+        arguments = [args],
+        inputs = depset(srcs, transitive = [sdk_inputs]),
+        outputs = outputs,
+        env = env,
+        tools = [wrapper, sdk.go],
+        toolchain = _SH_TOOLCHAIN if shell else None,
+        execution_requirements = {} if windows else SUPPORTS_PATH_MAPPING_REQUIREMENT,
+        mnemonic = "GoToolchainBinaryBuild",
+        progress_message = "Building %{output}",
+        resource_set = _resources,
+    )
 
-        ctx.actions.run(
-            executable = binary_wrapper,
-            arguments = [args],
-            tools = [sdk.go],
-            env = {
-                "GOMAXPROCS": str(_GO_TOOL_BINARY_PROCS),
-                "GOTOOLCHAIN": "local",
-                "GO111MODULE": "off",
-                "GOTELEMETRY": "off",
-                "GOENV": "off",
-                "GOEXPERIMENT": sdk.experiments,
-                "GO_BINARY": sdk.go.path,
-                "LD_FLAGS": ctx.attr.ldflags,
-            },
-            inputs = depset(
-                ctx.files.srcs,
-                transitive = [sdk.headers, sdk.srcs, sdk.libs, sdk.tools],
-            ),
-            toolchain = None,
-            outputs = [out, ctx.outputs.out_pack, ctx.outputs.out_covdata],
-            execution_requirements = SUPPORTS_PATH_MAPPING_REQUIREMENT,
-            mnemonic = "GoToolchainBinaryBuild",
-            resource_set = _go_tool_binary_resources,
-        )
+def _sdk_builder_impl(ctx):
+    windows = ctx.attr.sdk[GoSDK].goos == "windows"
+    suffix = ".exe" if windows else ""
 
-    return [DefaultInfo(
-        files = depset([out]),
-        executable = out,
-    )]
+    commands = {
+        name: ctx.actions.declare_file(name + suffix)
+        for name in _BOOTSTRAP_COMMANDS
+    }
+    builder = ctx.actions.declare_file("builder" + suffix)
+    _build_commands(ctx, commands, builder = builder)
+    for name in ctx.attr.commands:
+        if name not in commands:
+            commands[name] = ctx.actions.declare_file("sdk_commands/" + name + suffix)
+            _build_commands(ctx, {name: commands[name]})
 
-go_tool_binary = rule(
-    implementation = _go_tool_binary_impl,
-    attrs = {
-        "srcs": attr.label_list(
-            allow_files = True,
-            doc = "Source files for the binary. Must be in 'package main'.",
-        ),
-        "sdk": attr.label(
-            mandatory = True,
-            providers = [GoSDK],
-            doc = "The SDK containing tools and libraries to build this binary",
-        ),
-        "ldflags": attr.string(
-            doc = "Raw value to pass to go build via -ldflags without tokenization",
-        ),
-        "out_pack": attr.output(),
-        "out_covdata": attr.output(),
-        "_binary_wrapper": attr.label(
-            allow_single_file = True,
-            default = "//go/private/rules:sdk_builder.sh",
-        ),
-        "_use_sh_toolchain_for_bootstrap_process_wrapper": attr.label(
-            default = Label("//go/config:experimental_use_sh_toolchain"),
-        ),
-    },
+    # Preserve <sdk>/<name>.exe in runfiles for consumers of the legacy labels.
+    legacy = {}
+    for name in _BOOTSTRAP_COMMANDS:
+        exe = commands[name]
+        if not windows:
+            exe = ctx.actions.declare_file(name + ".exe")
+            ctx.actions.symlink(output = exe, target_file = commands[name], is_executable = True)
+        legacy[name] = depset([exe])
+
+    return [
+        DefaultInfo(executable = builder),
+        GoSDKCommandsInfo(commands = commands),
+        OutputGroupInfo(**legacy),
+    ]
+
+_sdk_builder = rule(
+    implementation = _sdk_builder_impl,
     executable = True,
-    doc = """Used instead of go_binary for executables used in the toolchain.
-
-go_tool_binary depends on tools and libraries that are part of the Go SDK.
-It does not depend on other toolchains. It can only compile binaries that
-just have a main package and only depend on the standard library and don't
-require build constraints.
-
-It is currently only used to build the `builder` tool maintained as part of
-rules_go as well as the `pack` and `covdata` tools provided by the Go SDK in
-source form only as of Go 1.25. Combining these builds into a single action
-drastically reduces the overall build time due to Go's own caching mechanism.
-""",
-    toolchains = [config_common.toolchain_type("@bazel_tools//tools/sh:toolchain_type", mandatory = False)],
+    cfg = non_go_tool_transition,
+    attrs = {
+        "sdk": attr.label(mandatory = True, providers = [GoSDK]),
+        "commands": attr.string_list(),
+        "_builder_srcs": attr.label(default = "//go/tools/builders:builder_srcs"),
+        "_bat_wrapper": attr.label(default = ":sdk_builder.bat", allow_single_file = True),
+        "_sh_wrapper": attr.label(default = ":sdk_builder.sh", allow_single_file = True),
+        "_use_sh_toolchain": attr.label(default = "//go/config:experimental_use_sh_toolchain"),
+        "_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist"),
+    },
+    toolchains = [config_common.toolchain_type(_SH_TOOLCHAIN, mandatory = False)],
 )
 
 def declare_sdk_builder(exec_compatible_with):
     """Declares the builder and commands in an SDK repository."""
-    go_tool_binary(
+    sources = native.glob(
+        ["src/cmd/*/*.go"],
+        exclude = [
+            "src/cmd/*/*_test.go",
+            "src/cmd/tools/**",  # The tools package exists only to record test dependencies.
+        ],
+        allow_empty = True,
+    )
+    packages = {src.split("/")[2]: None for src in sources}
+    _sdk_builder(
         name = "builder",
-        srcs = ["@io_bazel_rules_go//go/tools/builders:builder_srcs"],
-        exec_compatible_with = exec_compatible_with,
-        ldflags = "-X main.rulesGoStdlibPrefix={}".format(RULES_GO_STDLIB_PREFIX),
-        # The .exe suffix is required on Windows and harmless on other platforms.
-        # Output attributes are not configurable, so we use it everywhere.
-        out_pack = "pack.exe",
-        out_covdata = "covdata.exe",
         sdk = ":go_sdk",
+        # SDK_PACKAGES is expanded as command arguments by both wrappers.
+        commands = [name for name in packages if name.isalnum()],
+        exec_compatible_with = exec_compatible_with,
     )
 
-    non_go_reset_target(
-        name = "builder_reset",
-        dep = ":builder",
-    )
-
-    non_go_reset_target(
-        name = "pack_reset",
-        dep = ":pack.exe",
-    )
-
-    non_go_reset_target(
-        name = "covdata_reset",
-        dep = ":covdata.exe",
-    )
+    # Preserve the labels exposed by earlier SDK repositories.
+    native.alias(name = "builder_reset", actual = ":builder")
+    for name in _BOOTSTRAP_COMMANDS:
+        native.filegroup(name = name + ".exe", srcs = [":builder"], output_group = name)
+        native.alias(name = name + "_reset", actual = name + ".exe")
