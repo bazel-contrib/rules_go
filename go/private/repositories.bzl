@@ -16,6 +16,7 @@
 
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 load("//go/private:common.bzl", "MINIMUM_BAZEL_VERSION")
+load("//go/private:godebug.bzl", "go_godebug_defaults")
 load("//go/private:nogo.bzl", "DEFAULT_NOGO", "go_register_nogo")
 load("//go/private:polyfill_bazel_features.bzl", "polyfill_bazel_features")
 load("//go/private/skylib/lib:versions.bzl", "versions")
@@ -310,6 +311,12 @@ def go_rules_dependencies(force = False):
         go_register_nogo,
         name = "io_bazel_rules_nogo",
         nogo = DEFAULT_NOGO,
+    )
+
+    # The default GODEBUG of binaries is only derived from go.mod with Bzlmod.
+    _maybe(
+        go_godebug_defaults,
+        name = "io_bazel_rules_go_godebug",
     )
 
     _maybe(

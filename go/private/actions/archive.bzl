@@ -65,6 +65,12 @@ def emit_archive(go, source = None, _recompile_suffix = "", recompile_internal_d
     # store the packages actually imported for determining build-info reachability
     out_imports = go.declare_file(go, name = source.name, ext = pre_ext + ".imports")
 
+    # The //go:debug directives of a main package or a package under test, which determine the
+    # default GODEBUG of the binary. Library archives don't have this output.
+    out_godebug_directives = None
+    if getattr(source, "_godebug_directives", False):
+        out_godebug_directives = go.declare_file(go, name = source.name, ext = pre_ext + ".godebug")
+
     out_cgo_export_h = None  # set if cgo used in c-shared or c-archive mode
 
     nogo = go.nogo
@@ -135,6 +141,7 @@ def emit_archive(go, source = None, _recompile_suffix = "", recompile_internal_d
             out_lib = out_lib,
             out_export = out_export,
             out_imports = out_imports,
+            out_godebug_directives = out_godebug_directives,
             out_facts = out_facts,
             out_diagnostics = out_diagnostics,
             out_nogo_validation = out_nogo_validation,
@@ -168,6 +175,7 @@ def emit_archive(go, source = None, _recompile_suffix = "", recompile_internal_d
             out_lib = out_lib,
             out_export = out_export,
             out_imports = out_imports,
+            out_godebug_directives = out_godebug_directives,
             out_facts = out_facts,
             out_diagnostics = out_diagnostics,
             out_nogo_validation = out_nogo_validation,
@@ -207,6 +215,7 @@ def emit_archive(go, source = None, _recompile_suffix = "", recompile_internal_d
         _clinkopts = tuple(source.clinkopts),
         _package_metadata = getattr(source, "_package_metadata", None),
         _imports = out_imports,
+        _godebug_directives = out_godebug_directives,
 
         # Information on dependencies
         _dep_labels = tuple([d.data.label for d in direct]),

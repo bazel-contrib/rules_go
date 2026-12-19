@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("//go/private:go_mod.bzl", "version_from_go_mod", "version_from_go_work")
+load("//go/private:go_mod.bzl", "godebug_from_go_file", "version_from_go_mod", "version_from_go_work")
+load("//go/private:godebug.bzl", "go_godebug_defaults")
 load("//go/private:nogo.bzl", "DEFAULT_NOGO", "NOGO_DEFAULT_EXCLUDES", "NOGO_DEFAULT_INCLUDES", "go_register_nogo")
 load("//go/private:sdk.bzl", "GOFIPS140_DOC", "detect_host_platform", "fetch_sdks_by_version", "go_download_sdk_rule", "go_host_sdk_rule", "go_multiple_toolchains", "go_wrap_sdk_rule")
 
@@ -140,6 +141,12 @@ _from_file_tag = tag_class(
         "go_work": attr.label(
             doc = "The go.work file to read the SDK version from.",
         ),
+        "godebug_defaults": attr.bool(
+            default = True,
+            doc = """Whether the file determines the default GODEBUG of all Go binaries and tests, as the go.mod or go.work file of the main module does with the go command.
+
+Only the first `from_file` tag of the root module that has this attribute set to `True` does so. Set it to `False` on all of them to build as if there were no main module. See the documentation of `go_sdk` for details.""",
+        ),
     },
 )
 
@@ -208,6 +215,24 @@ def _go_sdk_impl(ctx):
     first_host_compatible_toolchain = None
     host_detected_goos, host_detected_goarch = detect_host_platform(ctx)
     toolchains = []
+
+    # The go command derives the default GODEBUG of a main package from the go.mod or go.work file
+    # of the main module. Only the root module has a comparable role, and only its first from_file
+    # tag, as the go command has a single main module or workspace. The go.mod files of
+    # dependencies only affect which SDK is selected, as with the go command.
+    godebug = None
+    for module in ctx.modules:
+        if not module.is_root:
+            continue
+        for from_file_tag in module.tags.from_file:
+            if from_file_tag.godebug_defaults:
+                godebug = godebug_from_go_file(ctx, from_file_tag.go_mod or from_file_tag.go_work)
+                break
+    go_godebug_defaults(
+        name = "io_bazel_rules_go_godebug",
+        go_version = godebug.go_version if godebug else "",
+        godebugs = godebug.godebugs if godebug else [],
+    )
 
     all_sdks_by_version = {}
     used_sdks_by_version = {}
@@ -285,7 +310,7 @@ def _go_sdk_impl(ctx):
             download_tag = {
                 key: getattr(from_file_tag, key)
                 for key in dir(from_file_tag)
-                if key not in ["go_mod", "go_work"]
+                if key not in ["go_mod", "go_work", "godebug_defaults"]
             }
             download_tag["version"] = version
             additional_download_tags.append(struct(**download_tag))
