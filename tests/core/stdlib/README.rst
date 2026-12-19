@@ -11,3 +11,10 @@ Bazel, which has its own caching mechanism. The build id is influenced by
 all inputs to the build, including cgo environment variables. Since these
 variables may include sandbox paths, they can make the build id
 non-reproducible, even though they don't affect the final binary.
+
+ldflags_test
+------------
+
+Checks that the archives of the standard library don't record the linker flags
+of the C toolchain. These flags may name output directories, which would make
+the archives differ between configurations. ``GoLink`` passes the flags itself.

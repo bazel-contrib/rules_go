@@ -108,6 +108,7 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 
 	// Strip path prefix from source files in debug information.
 	os.Setenv("CGO_CFLAGS", os.Getenv("CGO_CFLAGS")+" "+strings.Join(defaultCFlags(output, cc), " "))
+	toolchainLdflags := len(strings.Fields(os.Getenv("CGO_LDFLAGS")))
 	os.Setenv("CGO_LDFLAGS", os.Getenv("CGO_LDFLAGS")+" "+strings.Join(defaultLdFlags(), " "))
 
 	// Allow flags in CGO_LDFLAGS that wouldn't pass the security check.
@@ -168,6 +169,11 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 	if err := absCCCompiler(cgoEnvVars, cgoAbsEnvFlags); err != nil {
 		return fmt.Errorf("error modifying cgo environment to absolute path: %v", err)
 	}
+
+	// GoLink passes the linker flags of the C toolchain itself. They name
+	// output directories, so recording them in the archives as well would make
+	// the standard library differ between configurations.
+	os.Setenv(unrecordedLdflagsEnv, strings.Join(strings.Fields(os.Getenv("CGO_LDFLAGS"))[:toolchainLdflags], " "))
 
 	installArgs := goenv.goCmd("install")
 	installArgs = append(installArgs, buildFlags...)

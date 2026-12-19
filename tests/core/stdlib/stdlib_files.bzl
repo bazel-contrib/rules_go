@@ -15,12 +15,21 @@
 load("//go/private:providers.bzl", "GoStdLib")
 
 def _force_rebuild_transition_impl(settings, attr):
-    return {"//go/config:race": True}
+    return {
+        "//go/config:race": True,
+        "//command_line_option:linkopt": settings["//command_line_option:linkopt"] + ["-Lstdlib_test_linkopt"],
+    }
 
 force_rebuild_transition = transition(
     implementation = _force_rebuild_transition_impl,
-    inputs = ["//go/config:race"],
-    outputs = ["//go/config:race"],
+    inputs = [
+        "//command_line_option:linkopt",
+        "//go/config:race",
+    ],
+    outputs = [
+        "//command_line_option:linkopt",
+        "//go/config:race",
+    ],
 )
 
 def _stdlib_files_impl(ctx):
