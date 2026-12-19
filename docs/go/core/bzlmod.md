@@ -62,7 +62,35 @@ over the `go` directive. If neither directive is present, rules_go selects its m
 
 You can register multiple Go SDKs and select which one to use on a per-target basis using [`go_cross_binary`](rules.md#go_cross_binary).
 As long as you specify the `version` of an SDK, it will be downloaded lazily, that is, only when it is actually needed during a particular build.
-The usual rules of [toolchain resolution](https://bazel.build/extending/toolchains#toolchain-resolution) apply, with SDKs registered in the root module taking precedence over those registered in dependencies.
+The usual rules of [toolchain resolution](https://bazel.build/extending/toolchains#toolchain-resolution) apply, with SDKs taking precedence in the order in which their tags appear.
+With Bazel versions before 9.2.0, SDKs take precedence by tag class instead, in the order `wrap`, `from_file`, `download` and `host`.
+
+Only the root module and rules_go register SDKs, as every registered SDK adds a toolchain per target platform that Bazel analyzes in each configuration that runs toolchain resolution.
+This matches the [toolchain registration rules proposed for Bazel](https://github.com/bazelbuild/bazel/discussions/32428).
+If the root module registers any SDK, only its SDKs are registered.
+Otherwise, rules_go registers its default SDKs, using the highest of its own Go version and the versions that other modules request with `download` and `from_file` tags.
+This is how the `go` command picks a Go version that satisfies every module in the build.
+As with the `go` command, a `from_file` tag of a module other than the root module only requests the version of the `go` directive, not that of the `toolchain` directive.
+`go_sdk` ignores all other attributes of these tags and the `wrap` tags of modules other than the root module and rules_go.
+
+A `from_file` tag and a `download` tag with a `version` register SDKs for the host platform and for common remote execution platforms.
+The other tags only register an SDK for the host platform, or for the given `goos` and `goarch`.
+If you use such a tag and also build on other execution platforms, for example with remote execution, register SDKs for these platforms as well:
+
+```starlark
+go_sdk.host()
+go_sdk.download(version = "1.23.1")
+```
+
+As the `host` tag comes first, the host SDK is still used for actions that run on the host.
+With Bazel versions before 9.2.0, the `download` tag takes precedence, so set its `goos` and `goarch` to the execution platform instead.
+
+If you rely on SDKs registered by dependencies, for example to select them with `go_cross_binary`, register them in the root module.
+You can also restore the previous registration behavior, including the precedence by tag class and the version of rules_go's default SDKs, with:
+
+```starlark
+go_sdk.legacy_sdk_registration()
+```
 
 ### Using a Go SDK
 

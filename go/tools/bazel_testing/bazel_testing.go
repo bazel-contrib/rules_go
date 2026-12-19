@@ -455,9 +455,22 @@ func BazelMajorVersion() int {
 	return bazelMajorVersion()
 }
 
+// BazelVersion returns the major and minor version of the bazel binary the test
+// runs against, or 0, 0 if they can't be determined.
+func BazelVersion() (major, minor int) {
+	return bazelVersion()
+}
+
 // bazelMajorVersion returns the major version of the bazel binary on PATH, or 0
 // if it can't be determined.
 func bazelMajorVersion() int {
+	major, _ := bazelVersion()
+	return major
+}
+
+// bazelVersion returns the major and minor version of the bazel binary on PATH,
+// or 0, 0 if they can't be determined.
+func bazelVersion() (major, minor int) {
 	// --version can't be combined with other startup options, so this doesn't
 	// go through BazelCmd.
 	cmd := exec.Command("bazel", "--version")
@@ -469,19 +482,28 @@ func bazelMajorVersion() int {
 	}
 	out, err := cmd.Output()
 	if err != nil {
-		return 0
+		return 0, 0
 	}
-	// The output has the form "bazel <version>".
+	// The output has the form "bazel <version>", where the version may have a
+	// suffix such as "rc1" or "-pre.20260421.2".
 	fields := strings.Fields(string(out))
 	if len(fields) < 2 {
-		return 0
+		return 0, 0
 	}
-	major, _, _ := strings.Cut(fields[1], ".")
-	n, err := strconv.Atoi(major)
+	parts := strings.SplitN(fields[1], ".", 3)
+	major, err = strconv.Atoi(parts[0])
+	if err != nil || len(parts) < 2 {
+		return 0, 0
+	}
+	minorDigits := parts[1]
+	if i := strings.IndexFunc(minorDigits, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
+		minorDigits = minorDigits[:i]
+	}
+	minor, err = strconv.Atoi(minorDigits)
 	if err != nil {
-		return 0
+		return 0, 0
 	}
-	return n
+	return major, minor
 }
 
 func extractTxtar(dir, txt string) error {
