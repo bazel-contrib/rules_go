@@ -209,7 +209,8 @@ func link(args []string) error {
 	}
 	goargs = append(goargs, "-o", *outFile)
 
-	// substitute `builder cc` for the linker with a symlink to builder called `builder-cc`.
+	// substitute `builder cc` for the linker with a symlink to (on Windows, a copy of) builder
+	// called `builder-cc`.
 	// unfortunately we can't just set an environment variable to `builder cc` because
 	// in `go tool link` the `linkerFlagSupported` [1][2] call sites used to determine
 	// if a linker supports various flags all appear to use the first arg after splitting

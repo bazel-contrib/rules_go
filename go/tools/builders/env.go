@@ -163,12 +163,43 @@ func (e *env) runCommandToFile(out, err io.Writer, args []string) error {
 	return runAndLogCommand(cmd, e.verbose)
 }
 
-func symlinkBuilderCC() (func(), string, error) {
-	absPath, err := filepath.Abs(os.Args[0])
+func copyFile(inPath, outPath string) error {
+	inFile, err := os.Open(inPath)
 	if err != nil {
-		return nil, "", err
+		return err
 	}
+	defer inFile.Close()
+	outFile, err := os.OpenFile(outPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
+	if err != nil {
+		return err
+	}
+	defer outFile.Close()
+	_, err = io.Copy(outFile, inFile)
+	return err
+}
 
+func linkFile(inPath, outPath string) error {
+	inPath, err := filepath.Abs(inPath)
+	if err != nil {
+		return err
+	}
+	return os.Symlink(inPath, outPath)
+}
+
+func copyOrLinkFile(inPath, outPath string) error {
+	if runtime.GOOS == "windows" {
+		return copyFile(inPath, outPath)
+	} else {
+		return linkFile(inPath, outPath)
+	}
+}
+
+// copyOrLinkBuilderCC makes the running builder available under a name that
+// verbFromName maps to the cc verb. It is a copy on Windows, where creating a
+// symlink needs Developer Mode or a privilege that most users don't have, and
+// where a hard link can't reach from the temporary directory to an output base
+// on another drive.
+func copyOrLinkBuilderCC() (func(), string, error) {
 	dirname, err := os.MkdirTemp("", "")
 	if err != nil {
 		return nil, "", err
@@ -177,7 +208,7 @@ func symlinkBuilderCC() (func(), string, error) {
 	// re-use the file extension if there is one (mostly for .exe)
 	builderPath := filepath.Join(dirname, "builder-cc"+filepath.Ext(os.Args[0]))
 
-	if err := os.Symlink(absPath, builderPath); err != nil {
+	if err := copyOrLinkFile(os.Args[0], builderPath); err != nil {
 		_ = os.RemoveAll(dirname)
 		return nil, "", err
 	}
@@ -221,7 +252,7 @@ func absCCLinker(argList []string) (func(), error) {
 		return func() {}, nil
 	}
 
-	cleanup, buildercc, err := symlinkBuilderCC()
+	cleanup, buildercc, err := copyOrLinkBuilderCC()
 	if err != nil {
 		return nil, err
 	}
