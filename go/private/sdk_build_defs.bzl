@@ -35,6 +35,7 @@ STDLIB_SRCS_EXCLUDE = [
 
 def define_sdk_repository_targets(
         *,
+        command_assets = [],
         experiments,
         exec_compatible_with,
         files_srcs,
@@ -64,7 +65,7 @@ def define_sdk_repository_targets(
         version = version,
     )
 
-    declare_sdk_builder(exec_compatible_with)
+    declare_sdk_builder(exec_compatible_with, command_assets)
 
     # TODO(jayconrod): Gazelle depends on this file directly. This dependency
     # should be broken, and this rule should be folded into go_sdk.
@@ -78,10 +79,8 @@ def define_sdk_repository_targets(
     )
 
     declare_go_toolchains(
-        builder = ":builder_reset",
-        covdata = ":covdata_reset",
+        builder = ":builder",
         exec_goos = goos,
-        pack = ":pack_reset",
         sdk = ":go_sdk",
     )
 

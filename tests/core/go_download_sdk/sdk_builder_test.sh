@@ -2,5 +2,5 @@
 set -eu
 
 ln -s "$(type -P true)" "$TEST_TMPDIR/true"
-PATH="" GO_BINARY="$TEST_TMPDIR/true" LD_FLAGS="" \
-    "$BASH" "$1" pack covdata builder
+PATH="" SDK_PACKAGES="cmd/pack cmd/covdata" \
+    "$BASH" "$1" "$TEST_TMPDIR/true" "$TEST_TMPDIR/builder" builder.go

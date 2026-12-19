@@ -1,0 +1,108 @@
+-- commands.patch --
+diff --git a/src/cmd/unused/main.go b/src/cmd/unused/main.go
+new file mode 100644
+--- /dev/null
++++ b/src/cmd/unused/main.go
+@@ -0,0 +1,3 @@
++package main
++
++func main() { unusedCommandMustNotBeBuilt() }
+diff --git a/src/cmd/match/main.go b/src/cmd/match/main.go
+new file mode 100644
+--- /dev/null
++++ b/src/cmd/match/main.go
+@@ -0,0 +1,16 @@
++package main
++
++import (
++	"fmt"
++	"internal/_route"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++)
++
++func main() {
++	mux := http.NewServeMux()
++	mux.Handle(strings.TrimSpace(route.Pattern), http.NotFoundHandler())
++	_, pattern := mux.Handler(httptest.NewRequest("GET", "/index", nil))
++	fmt.Print(pattern)
++}
+diff --git a/src/internal/_route/pattern.go b/src/internal/_route/pattern.go
+new file mode 100644
+--- /dev/null
++++ b/src/internal/_route/pattern.go
+@@ -0,0 +1,6 @@
++package route
++
++import _ "embed"
++
++//go:embed testdata/pattern.txt
++var Pattern string
+-- BUILD.bazel --
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
+load(":commands.bzl", "disassemble", "sdk_command")
+
+go_library(
+    name = "library",
+    srcs = ["library.go"],
+    importpath = "example.com/library",
+)
+
+disassemble(
+    name = "disassembly",
+    library = ":library",
+)
+
+sdk_command(
+    name = "match",
+    exec_compatible_with = HOST_CONSTRAINTS,
+)
+-- library.go --
+package library
+
+func F() {}
+-- commands.bzl --
+load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
+
+_GO = Label("@io_bazel_rules_go//go:toolchain")
+
+def _disassemble_impl(ctx):
+    toolchain = ctx.exec_groups["disassemble"].toolchains[_GO]
+    if "unused" not in toolchain.sdk_commands:
+        fail("expected cmd/unused from the patched SDK")
+    objdump = toolchain.sdk_commands["objdump"]
+    if objdump.owner.repo_name != toolchain.sdk.go.owner.repo_name:
+        fail("{} must come from the same SDK as {}".format(objdump, toolchain.sdk.go))
+
+    [archive] = ctx.attr.library[OutputGroupInfo].compilation_outputs.to_list()
+    out = ctx.actions.declare_file(ctx.label.name + ".asm")
+    args = ctx.actions.args()
+    args.add_all([objdump, archive, out])
+    ctx.actions.run_shell(
+        command = '"$1" -s "^example[.]com/library[.]F$" "$2" > "$3" && test -s "$3"',
+        arguments = [args],
+        inputs = [archive],
+        tools = [objdump],
+        outputs = [out],
+        exec_group = "disassemble",
+        toolchain = _GO,
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+disassemble = rule(
+    implementation = _disassemble_impl,
+    attrs = {"library": attr.label(mandatory = True)},
+    exec_groups = {
+        "disassemble": exec_group(toolchains = [_GO], exec_compatible_with = HOST_CONSTRAINTS),
+    },
+)
+
+def _sdk_command_impl(ctx):
+    cmd = ctx.toolchains[_GO].sdk_commands[ctx.label.name]
+    out = ctx.actions.declare_file(cmd.basename)
+    ctx.actions.symlink(output = out, target_file = cmd, is_executable = True)
+    return [DefaultInfo(executable = out)]
+
+sdk_command = rule(implementation = _sdk_command_impl, toolchains = [_GO], executable = True)

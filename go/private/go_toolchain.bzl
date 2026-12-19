@@ -16,11 +16,26 @@ Toolchain rules used by go.
 """
 
 load("//go/private:platforms.bzl", "PLATFORMS")
-load("//go/private:providers.bzl", "GoSDK")
+load("//go/private:providers.bzl", "GoSDK", "GoSDKCommandsInfo")
 load("//go/private/actions:archive.bzl", "emit_archive")
 load("//go/private/actions:binary.bzl", "emit_binary")
 load("//go/private/actions:link.bzl", "emit_link")
 load("//go/private/actions:stdlib.bzl", "emit_stdlib")
+
+def _sdk_commands(ctx):
+    builder = ctx.attr.builder
+    commands = builder[GoSDKCommandsInfo].commands if GoSDKCommandsInfo in builder else {}
+
+    # Custom toolchains declared before sdk_commands supplied pack. For those
+    # declarations, omitting covdata disables baseline coverage.
+    if ctx.executable.pack:
+        commands = dict(commands, pack = ctx.executable.pack)
+        commands.pop("covdata", None)
+    if ctx.executable.covdata:
+        commands = dict(commands, covdata = ctx.executable.covdata)
+    if "pack" not in commands:
+        fail("set pack or use a builder that provides the pack command")
+    return commands
 
 def _go_toolchain_impl(ctx):
     sdk = ctx.attr.sdk[GoSDK]
@@ -45,11 +60,10 @@ def _go_toolchain_impl(ctx):
                 link_cgo = ctx.attr.cgo_link_flags,
             ),
             sdk = sdk,
+            sdk_commands = _sdk_commands(ctx),
 
             # Internal fields -- may be read by emit functions.
             _builder = ctx.executable.builder,
-            _pack = ctx.executable.pack,
-            _covdata = ctx.executable.covdata,
         ),
     ]
 
@@ -64,16 +78,16 @@ go_toolchain = rule(
             doc = "Tool used to execute most Go actions",
         ),
         "pack": attr.label(
-            mandatory = True,
             cfg = "exec",
             executable = True,
-            doc = "Tool used to pack object files into archives",
+            doc = "Executable used to pack object files into archives. Required if the builder does not provide pack.",
         ),
         "covdata": attr.label(
             cfg = "exec",
             executable = True,
-            doc = """Tool used to decode coverage meta-data files. If absent,
-            no baseline coverage is emitted for packages without tests.""",
+            doc = """Executable used to decode coverage metadata. Defaults to the covdata
+            executable provided by the builder. If you set pack and omit covdata,
+            rules_go skips baseline coverage for packages without tests.""",
         ),
         "goos": attr.string(
             mandatory = True,
@@ -101,7 +115,7 @@ go_toolchain = rule(
     provides = [platform_common.ToolchainInfo],
 )
 
-def declare_go_toolchains(exec_goos, sdk, builder, pack, covdata):
+def declare_go_toolchains(exec_goos, sdk, builder):
     """Declares go_toolchain targets for each platform."""
     for p in PLATFORMS:
         if p.cgo:
@@ -121,8 +135,6 @@ def declare_go_toolchains(exec_goos, sdk, builder, pack, covdata):
             goarch = p.goarch,
             sdk = sdk,
             builder = builder,
-            pack = pack,
-            covdata = covdata,
             link_flags = link_flags,
             cgo_link_flags = cgo_link_flags,
             tags = ["manual"],

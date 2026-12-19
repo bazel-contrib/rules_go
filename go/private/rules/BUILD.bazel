@@ -115,6 +115,7 @@ bzl_library(
         ":transition",
         "//go/private:common",
         "//go/private:providers",
+        "//go/private:sdk",
         "@bazel_skylib//rules:common_settings",
     ],
 )
