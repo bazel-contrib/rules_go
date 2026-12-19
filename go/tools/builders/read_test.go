@@ -17,6 +17,9 @@ package main
 
 import (
 	"go/build"
+	"os"
+	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/bazelbuild/rules_go/go/runfiles"
@@ -41,5 +44,69 @@ func TestReadFileInfoEmbeds(t *testing.T) {
 	numExpectedEmbeds := 2
 	if len(fileInfo.embeds) != numExpectedEmbeds {
 		t.Fatalf("did not find expected number of file embeds! found %d got %d", len(fileInfo.embeds), numExpectedEmbeds)
+	}
+}
+
+func TestReadFileInfoBOM(t *testing.T) {
+	const content = `//go:build !ignore
+
+package bom
+
+// #include <stdlib.h>
+import "C"
+
+import (
+	_ "embed"
+	"fmt"
+)
+
+//go:embed data.txt
+var data string
+
+func main() {
+	fmt.Println(data)
+}
+`
+	type summary struct {
+		Matched bool
+		IsCgo   bool
+		Pkg     string
+		Imports []string
+		Embeds  []string
+	}
+	read := func(name, src string) summary {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, []byte(src), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		fi, err := readFileInfo(build.Default, path)
+		if err != nil {
+			t.Fatalf("readFileInfo(%s): %v", name, err)
+		}
+		s := summary{Matched: fi.matched, IsCgo: fi.isCgo, Pkg: fi.pkg}
+		for _, imp := range fi.imports {
+			s.Imports = append(s.Imports, imp.path)
+		}
+		for _, emb := range fi.embeds {
+			s.Embeds = append(s.Embeds, emb.pattern)
+		}
+		return s
+	}
+
+	want := read("nobom.go", content)
+	wantFromSource := summary{
+		Matched: build.Default.CgoEnabled,
+		IsCgo:   true,
+		Pkg:     "bom",
+		Imports: []string{"C", "embed", "fmt"},
+		Embeds:  []string{"data.txt"},
+	}
+	if !reflect.DeepEqual(want, wantFromSource) {
+		t.Fatalf("file without BOM: got %+v, want %+v", want, wantFromSource)
+	}
+
+	if got := read("bom.go", "\xef\xbb\xbf"+content); !reflect.DeepEqual(got, want) {
+		t.Errorf("file with BOM: got %+v, want %+v", got, want)
 	}
 }
