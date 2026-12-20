@@ -12,7 +12,7 @@ set -eu
 # versions of the same target, under an unsandboxed strategy.
 
 export HOME="${PWD}/${1%/*}/_go_tool_binary-fake-home-${1##*/}"
-trap "${GO_BINARY} clean -cache" EXIT
+trap '"${GO_BINARY}" clean -cache' EXIT
 
 # Resolve GO_BINARY to the real SDK so that `go` derives GOROOT from the
 # extracted repository rather than from sandbox symlinks. Linux already does
