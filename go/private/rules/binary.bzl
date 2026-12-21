@@ -599,6 +599,13 @@ def _go_tool_binary_impl(ctx):
         "GO111MODULE": "off",
         "GOENV": ctx.file._bootstrap_env.path,
         "GOEXPERIMENT": sdk.experiments,
+        # Worker defaults can redirect go clean -cache outside the action.
+        "GOCACHE": "",
+        "GOCACHEPROG": "",
+        "XDG_CACHE_HOME": "",
+        # Only the helper runs before we can set an absolute GOMODCACHE
+        # for unpacking the SDK's FIPS snapshot.
+        "GOFIPS140": "off",
         # go run executes the helper here. The system temp directory may
         # be read-only or mounted noexec.
         "GOTMPDIR": out.dirname,

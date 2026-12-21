@@ -30,12 +30,29 @@ func main() {
 		log.Fatal(err)
 	}
 
-	tool := goTool{path: goBinary, ldflags: os.Getenv("LD_FLAGS")}
-	err = bootstrap(tool, os.Args[2], os.Args[3], os.Args[4], os.Args[5:])
-	// The parent go run still needs the cache directory to update trim.txt.
-	if err := errors.Join(err, tool.run("clean", "-cache")); err != nil {
+	builder := os.Args[4]
+	if err := configureFIPS(builder); err != nil {
 		log.Fatal(err)
 	}
+
+	tool := goTool{path: goBinary, ldflags: os.Getenv("LD_FLAGS")}
+	err = bootstrap(tool, os.Args[2], os.Args[3], builder, os.Args[5:])
+	// The parent go run still needs the cache directory to update trim.txt.
+	if err := errors.Join(err, tool.run("clean", "-cache", "-modcache")); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// FIPS snapshots need an absolute module cache before we restore the SDK's setting.
+func configureFIPS(builder string) error {
+	modCache, err := filepath.Abs(builder + ".modcache")
+	if err != nil {
+		return err
+	}
+	if err := os.Setenv("GOMODCACHE", modCache); err != nil {
+		return err
+	}
+	return os.Unsetenv("GOFIPS140")
 }
 
 func bootstrap(tool goTool, pack, covdata, builder string, sources []string) error {
