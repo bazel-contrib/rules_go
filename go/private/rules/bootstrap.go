@@ -54,7 +54,7 @@ type goTool struct {
 }
 
 func (tool goTool) build(output string, sources ...string) error {
-	// In GOPATH mode the build ID includes the absolute source path.
+	// Clear the build ID to make the binary reproducible.
 	ldflags := `-ldflags=-buildid="" ` + tool.ldflags
 	args := []string{"build", "-trimpath", ldflags, "-o", output}
 	return tool.run(append(args, sources...)...)
