@@ -59,6 +59,14 @@ go_test(
     gc_linkopts = ["-X", "runtime.godebugDefault=panicnil=1"],
 )
 
+-- bootstrap.patch --
+--- a/go.env
++++ b/go.env
+@@ -12,1 +12,3 @@
+ GOTOOLCHAIN=auto
++GOCACHE=off
++GOTMPDIR=does-not-exist
+
 -- version_test.go --
 package version_test
 
@@ -422,6 +430,21 @@ func withModuleSDK(t *testing.T, sdkTags string) {
 			t.Errorf("error restoring MODULE.bazel: %v", err)
 		}
 	})
+}
+
+func TestBootstrapIgnoresSDKCacheAndTempDir(t *testing.T) {
+	withModuleSDK(t, `go_sdk.download(
+    name = "go_sdk",
+    version = "1.24.0",
+    patch_strip = 1,
+    patches = ["//:bootstrap.patch"],
+)
+use_repo(go_sdk, "go_sdk")
+`)
+
+	if err := bazel_testing.RunBazel("build", "@go_sdk//:builder"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // With gofips140 set, the standard library is built in FIPS mode and binaries
