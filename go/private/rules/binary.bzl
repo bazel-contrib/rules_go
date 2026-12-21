@@ -17,7 +17,6 @@ load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load(
     "//go/private:common.bzl",
     "GO_TOOLCHAIN",
-    "SUPPORTS_PATH_MAPPING_REQUIREMENT",
     "asm_exts",
     "cgo_exts",
     "go_exts",
@@ -559,9 +558,6 @@ _GO_TOOL_BINARY_PROCS = 4
 def _go_tool_binary_resources(_os, _inputs_size):
     return {"cpu": _GO_TOOL_BINARY_PROCS}
 
-def _dirname(file):
-    return file.dirname
-
 def _go_tool_binary_impl(ctx):
     sdk = ctx.attr.sdk[GoSDK]
     name = ctx.label.name
@@ -570,39 +566,41 @@ def _go_tool_binary_impl(ctx):
 
     out = ctx.actions.declare_file(name)
 
-    # Bazel doesn't map paths in environment variables, so putting out.dirname
-    # in HOME would make the action cache key configuration-specific. Pass it
-    # via -C and map_each so Bazel can share results across configurations
-    # while each unsandboxed build still has its own Go cache.
+    # Stay in the execroot. bazel-out may be a symlink, so we can't walk
+    # back to the execroot from the output directory using "..".
     args = ctx.actions.args()
     args.add("run")
-    args.add_all("-C", [out], map_each = _dirname)
 
     # Run the helper from $WORK even on a cache hit. Windows can't delete
     # a running executable when the helper cleans the Go build cache.
     args.add("-a")
     args.add("-trimpath")
-    args.add_all(
-        [ctx.file._bootstrap, sdk.go, ctx.outputs.out_pack, ctx.outputs.out_covdata, out] + ctx.files.srcs,
-        format_each = "../" * len(out.dirname.split("/")) + "%s",
-    )
+    args.add(ctx.file._bootstrap)
+    args.add(sdk.go)
+    args.add(ctx.outputs.out_pack)
+    args.add(ctx.outputs.out_covdata)
+    args.add(out)
+    args.add_all(ctx.files.srcs)
 
     # Ignore host Go settings and enclosing modules, and use only this SDK.
     env = {
         "GOMAXPROCS": str(_GO_TOOL_BINARY_PROCS),
         "GOTOOLCHAIN": "local",
         "GO111MODULE": "off",
-        "GOENV": "off",
+        "GOENV": ctx.file._bootstrap_env.path,
         "GOEXPERIMENT": sdk.experiments,
+        # go run executes the helper here. The system temp directory may
+        # be read-only or mounted noexec.
+        "GOTMPDIR": out.dirname,
         "LD_FLAGS": ctx.attr.ldflags,
     }
 
     # We derive the Go cache from the relative sandbox home because we
     # cannot know the absolute sandbox path ahead of time.
     if sdk.goos == "windows":
-        env["LocalAppData"] = out.basename + ".home"
+        env["LocalAppData"] = out.path + ".home"
     else:
-        env["HOME"] = out.basename + ".home"
+        env["HOME"] = out.path + ".home"
 
         # Go reads the telemetry mode from a file and overwrites GOTELEMETRY.
         # With a relative HOME, tools running in SDK source directories miss
@@ -610,17 +608,18 @@ def _go_tool_binary_impl(ctx):
         # directory at /dev/null so no tool can create counter files.
         env["TEST_TELEMETRY_DIR"] = "/dev/null"
 
+    # Keep path mapping off for this action. Bazel doesn't map environment
+    # variables, so GOTMPDIR and the output arguments would disagree.
     ctx.actions.run(
         executable = sdk.go,
         arguments = [args],
         env = env,
         inputs = depset(
-            [ctx.file._bootstrap] + ctx.files.srcs,
+            [ctx.file._bootstrap, ctx.file._bootstrap_env] + ctx.files.srcs,
             transitive = [sdk.headers, sdk.srcs, sdk.libs, sdk.tools],
         ),
         toolchain = None,
         outputs = [out, ctx.outputs.out_pack, ctx.outputs.out_covdata],
-        execution_requirements = SUPPORTS_PATH_MAPPING_REQUIREMENT,
         mnemonic = "GoToolchainBinaryBuild",
         resource_set = _go_tool_binary_resources,
     )
@@ -650,6 +649,10 @@ go_tool_binary = rule(
         "_bootstrap": attr.label(
             allow_single_file = True,
             default = "//go/private/rules:bootstrap.go",
+        ),
+        "_bootstrap_env": attr.label(
+            allow_single_file = True,
+            default = "//go/private/rules:bootstrap.env",
         ),
     },
     executable = True,
