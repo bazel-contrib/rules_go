@@ -29,12 +29,32 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if err := setBuildCache(os.Args[4]); err != nil {
+		log.Fatal(err)
+	}
 	tool := goTool{path: goBinary, ldflags: os.Getenv("LD_FLAGS")}
 	err = bootstrap(tool, os.Args[2], os.Args[3], os.Args[4], os.Args[5:])
 	// The parent go run still needs the cache directory to update trim.txt.
 	if err := errors.Join(err, tool.run("clean", "-cache")); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// Pin both the builds and go clean to the cache used by the parent go run.
+func setBuildCache(builder string) error {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(builder+".home", dir)
+	if err != nil || !filepath.IsLocal(rel) {
+		return errors.New("refusing to clean a cache outside the bootstrap home")
+	}
+	cache, err := filepath.Abs(filepath.Join(dir, "go-build"))
+	if err != nil {
+		return err
+	}
+	return os.Setenv("GOCACHE", cache)
 }
 
 func bootstrap(tool goTool, pack, covdata, builder string, sources []string) error {
