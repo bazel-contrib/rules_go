@@ -40,6 +40,7 @@ bool_flag(
     visibility = ["//visibility:public"],
 )
 
+# Kept for existing .bazelrc files. The SDK now bootstraps the builder without a shell.
 bool_flag(
     name = "experimental_use_sh_toolchain",
     build_setting_default = False,

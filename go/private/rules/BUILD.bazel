@@ -7,8 +7,8 @@ load(
 )
 
 exports_files([
+    "bootstrap.go",
     "library.bzl",
-    "binary_wrapper.sh",
 ])
 
 [
