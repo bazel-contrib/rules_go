@@ -577,6 +577,10 @@ def _go_tool_binary_impl(ctx):
     args = ctx.actions.args()
     args.add("run")
     args.add_all("-C", [out], map_each = _dirname)
+
+    # Run the helper from $WORK even on a cache hit. Windows can't delete
+    # a running executable when the helper cleans the Go build cache.
+    args.add("-a")
     args.add("-trimpath")
     args.add_all(
         [ctx.file._bootstrap, sdk.go, ctx.outputs.out_pack, ctx.outputs.out_covdata, out] + ctx.files.srcs,
