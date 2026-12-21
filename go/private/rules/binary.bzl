@@ -559,6 +559,17 @@ def _go_tool_binary_resources(_os, _inputs_size):
     return {"cpu": _GO_TOOL_BINARY_PROCS}
 
 def _go_tool_binary_impl(ctx):
+    # Keep in mind that the actions registered by this rule may not be
+    # sandboxed, so care must be taken to make them hermetic, for example by
+    # preventing `go build` from searching for go.mod or downloading a
+    # different toolchain version.
+    #
+    # A side effect of the usage of GO111MODULE below is that the absolute
+    # path to the sources is included in the buildid, which would make the
+    # resulting binary non-reproducible. We thus need to blank it out.
+    # https://github.com/golang/go/blob/583d750fa119d504686c737be6a898994b674b69/src/cmd/go/internal/load/pkg.go#L1764-L1766
+    # https://github.com/golang/go/blob/583d750fa119d504686c737be6a898994b674b69/src/cmd/go/internal/work/exec.go#L284
+
     sdk = ctx.attr.sdk[GoSDK]
     name = ctx.label.name
     if sdk.goos == "windows":
@@ -582,7 +593,6 @@ def _go_tool_binary_impl(ctx):
     args.add(out)
     args.add_all(ctx.files.srcs)
 
-    # Ignore host Go settings and enclosing modules, and use only this SDK.
     env = {
         "GOMAXPROCS": str(_GO_TOOL_BINARY_PROCS),
         "GOTOOLCHAIN": "local",
