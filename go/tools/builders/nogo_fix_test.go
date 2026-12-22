@@ -324,6 +324,13 @@ func TestWritePatch(t *testing.T) {
 		t.Fatalf("Failed to create temporary file6.go: %v", err)
 	}
 
+	// gofmt-clean source whose fix leaves odd spacing.
+	file7 := tmpDir + "/file7.go"
+	err = os.WriteFile(file7, []byte("package main\n\nfunc f(s string) bool {\n\tif len(s) > 0 {\n\t\treturn true\n\t}\n\treturn false\n}\n"), 0644)
+	if err != nil {
+		t.Fatalf("Failed to create temporary file7.go: %v", err)
+	}
+
 	tests := []struct {
 		name        string
 		fileChanges []fileChange
@@ -413,6 +420,24 @@ func TestWritePatch(t *testing.T) {
 `, filepath.Join("a", file6), filepath.Join("b", file6)),
 		},
 		{
+			name: "fixed source is gofmt'd",
+			fileChanges: []fileChange{
+				{fileName: file7, changes: []nogoEdit{{Start: 42, End: 52, New: "s  !=\"\""}}},
+			},
+			expected: fmt.Sprintf(`--- %s
++++ %s
+@@ -1,7 +1,7 @@
+ package main
+ 
+ func f(s string) bool {
+-	if len(s) > 0 {
++	if s != "" {
+ 		return true
+ 	}
+ 	return false
+`, filepath.Join("a", file7), filepath.Join("b", file7)),
+		},
+		{
 			name: "file not found",
 			fileChanges: []fileChange{
 				{fileName: "nonexistent.go", changes: []nogoEdit{{Start: 0, End: 0, New: "new content"}}},
@@ -438,6 +463,61 @@ func TestWritePatch(t *testing.T) {
 			actual := patchWriter.String()
 			if err == nil && actual != tt.expected {
 				t.Errorf("expected patch:\n%s\ngot:\n%s", tt.expected, actual)
+			}
+		})
+	}
+}
+
+func TestGofmtFix(t *testing.T) {
+	block := "package p\n\nvar (\n\ta   = 1 // a\n\tbcd = 2 // b\n)\n"
+	tests := []struct {
+		name     string
+		fileName string
+		original string
+		fixed    string
+		want     string
+	}{
+		{
+			name:     "formats the fixed lines",
+			fileName: "f.go",
+			original: "package p\n\nvar x = len(s) > 0\n",
+			fixed:    "package p\n\nvar x = s  !=\"\"\n",
+			want:     "package p\n\nvar x = s != \"\"\n",
+		},
+		{
+			name:     "keeps the fix when formatting realigns other lines",
+			fileName: "f.go",
+			original: block,
+			fixed:    strings.Replace(block, "bcd = 2", "b =2", 1),
+			want:     strings.Replace(block, "bcd = 2", "b =2", 1),
+		},
+		{
+			name:     "keeps the fix when formatting changes unrelated code",
+			fileName: "f.go",
+			original: "package p\nvar y  = 1\nvar x = len(s) > 0\n",
+			fixed:    "package p\nvar y  = 1\nvar x = s  !=\"\"\n",
+			want:     "package p\nvar y  = 1\nvar x = s  !=\"\"\n",
+		},
+		{
+			name:     "keeps the fix when it doesn't parse",
+			fileName: "f.go",
+			original: "package p\n\nvar x = 1\n",
+			fixed:    "package p\n\nvar x = \n",
+			want:     "package p\n\nvar x = \n",
+		},
+		{
+			name:     "ignores non-Go files",
+			fileName: "f.txt",
+			original: "package p\n\nvar x = 1\n",
+			fixed:    "package p\n\nvar x  = 2\n",
+			want:     "package p\n\nvar x  = 2\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := string(gofmtFix(tt.fileName, []byte(tt.original), []byte(tt.fixed)))
+			if got != tt.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
 			}
 		})
 	}

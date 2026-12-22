@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"go/format"
 	"go/token"
 	"io"
 	"os"
@@ -227,6 +228,7 @@ func writePatch(patchFile io.Writer, changes []fileChange) error {
 		// edits are guaranteed to be unique, sorted and non-overlapping
 		// see validate() that is called before this function.
 		out := applyEdits(contents, c.changes)
+		out = gofmtFix(c.fileName, contents, out)
 
 		unified := udiff.Unified(
 			filepath.Join("a", c.fileName),
@@ -238,6 +240,40 @@ func writePatch(patchFile io.Writer, changes []fileChange) error {
 	}
 
 	return nil
+}
+
+// gofmtFix formats fixed Go source, like go fix does, but only when the
+// original was gofmt-clean and formatting changes no lines the fix left alone,
+// so patches for the same file still apply together. Otherwise it returns the
+// fix unformatted.
+func gofmtFix(fileName string, original, fixed []byte) []byte {
+	if !strings.HasSuffix(fileName, ".go") {
+		return fixed
+	}
+	if clean, err := format.Source(original); err != nil || !bytes.Equal(clean, original) {
+		return fixed
+	}
+	formatted, err := format.Source(fixed)
+	if err != nil || bytes.Equal(formatted, fixed) {
+		return fixed
+	}
+	if !sameLineSpans(udiff.Lines(string(original), string(fixed)), udiff.Lines(string(original), string(formatted))) {
+		return fixed
+	}
+	return formatted
+}
+
+// sameLineSpans reports whether two line diffs change the same original lines.
+func sameLineSpans(a, b []udiff.Edit) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Start != b[i].Start || a[i].End != b[i].End {
+			return false
+		}
+	}
+	return true
 }
 
 func formatErrors(errs []error) []string {
