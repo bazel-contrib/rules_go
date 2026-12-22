@@ -106,12 +106,12 @@ def go_rules_dependencies(force = False):
     wrapper(
         http_archive,
         name = "com_github_aymanbagabas_go_udiff",
-        # v0.4.1, latest as of 2025-05-01
+        # v0.4.2, latest as of 2026-12-22
         urls = [
-            "https://github.com/aymanbagabas/go-udiff/archive/refs/tags/v0.4.1.tar.gz",
+            "https://github.com/aymanbagabas/go-udiff/archive/refs/tags/v0.4.2.tar.gz",
         ],
-        sha256 = "ece2365439eaa35b37430030e03bf91cacc5be9379283d7a45c13c6d6715996a",
-        strip_prefix = "go-udiff-0.4.1",
+        sha256 = "408bb44ada1a2d31aa985855918a87d77af0e01c8335570bbf208aa73b2d7fe2",
+        strip_prefix = "go-udiff-0.4.2",
         patches = [
             # releaser:patch-cmd gazelle -repo_root . -go_prefix github.com/aymanbagabas/go-udiff -go_naming_convention import_alias
             Label("//third_party:com_github_aymanbagabas_go_udiff-gazelle.patch"),

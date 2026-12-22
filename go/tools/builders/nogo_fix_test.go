@@ -324,6 +324,19 @@ func TestWritePatch(t *testing.T) {
 		t.Fatalf("Failed to create temporary file6.go: %v", err)
 	}
 
+	// Two nearby edits share a hunk, so a later hunk starts after the lines between them.
+	file7Content := "package main\n\n"
+	for i := 1; i <= 20; i++ {
+		file7Content += fmt.Sprintf("var v%d = %d\n", i, i)
+	}
+	file7 := tmpDir + "/file7.go"
+	if err := os.WriteFile(file7, []byte(file7Content), 0644); err != nil {
+		t.Fatalf("Failed to create temporary file7.go: %v", err)
+	}
+	v1 := strings.Index(file7Content, "var v1 ")
+	v3 := strings.Index(file7Content, "var v3 ") + len("var v3 = 3")
+	v18 := strings.Index(file7Content, "var v18 ") + len("var v18 = 18")
+
 	tests := []struct {
 		name        string
 		fileChanges []fileChange
@@ -411,6 +424,38 @@ func TestWritePatch(t *testing.T) {
 -func bar() {} // +new
 +func baz() {} // +new
 `, filepath.Join("a", file6), filepath.Join("b", file6)),
+		},
+		{
+			name: "hunk after a hunk with joined edits",
+			fileChanges: []fileChange{
+				{fileName: file7, changes: []nogoEdit{
+					{Start: v1, End: v1, New: "var v0 = 0\n"},
+					{Start: v3, End: v3, New: "0"},
+					{Start: v18, End: v18, New: "0"},
+				}},
+			},
+			expected: fmt.Sprintf(`--- %s
++++ %s
+@@ -1,8 +1,9 @@
+ package main
+ 
++var v0 = 0
+ var v1 = 1
+ var v2 = 2
+-var v3 = 3
++var v3 = 30
+ var v4 = 4
+ var v5 = 5
+ var v6 = 6
+@@ -17,6 +18,6 @@
+ var v15 = 15
+ var v16 = 16
+ var v17 = 17
+-var v18 = 18
++var v18 = 180
+ var v19 = 19
+ var v20 = 20
+`, filepath.Join("a", file7), filepath.Join("b", file7)),
 		},
 		{
 			name: "file not found",
