@@ -23,7 +23,6 @@ import (
 	"strings"
 	"go/parser"
 	"go/token"
-	"strconv"
 )
 
 const writeFileMode = 0o666
@@ -86,7 +85,7 @@ func instrumentForCoverage(
 		// Augment coverage source files to store a mapping of <importpath>/<filename> -> <execroot_relative_path>
 		// as this information is only known during compilation but is required when the rules_go generated
 		// test main exits and go coverage files are converted to lcov format.
-		if err := registerCoverage(outfile, importPathFile, srcName); err != nil {
+		if err := registerCoverage(outfile, coverVar+"coverdata", importPathFile, srcName); err != nil {
 			return nil, err
 		}
 	}
@@ -129,7 +128,7 @@ type coverPkgConfig struct {
 // registerCoverage modifies coverSrcFilename, the output file from go tool cover.
 // It adds a call to coverdata.RegisterSrcPathMapping, which ensures that rules_go
 // can produce lcov files with exec root relative file paths.
-func registerCoverage(coverSrcFilename, importPathFile, srcName string) error {
+func registerCoverage(coverSrcFilename, coverdataName, importPathFile, srcName string) error {
 	coverSrc, err := os.ReadFile(coverSrcFilename)
 	if err != nil {
 		return fmt.Errorf("instrumentForCoverage: reading instrumented source: %w", err)
@@ -147,40 +146,10 @@ func registerCoverage(coverSrcFilename, importPathFile, srcName string) error {
 	// changing line numbers.
 	editor := NewBuffer(coverSrc)
 
-	// Ensure coverdata is imported. Use an existing import if present
-	// or add a new one.
+	// The source file and its package can declare or import any name, so the import
+	// needs a name that is reserved for coverage. A file can import a package twice.
 	const coverdataPath = "github.com/bazelbuild/rules_go/go/tools/coverdata"
-	var coverdataName string
-	for _, imp := range f.Imports {
-		path, err := strconv.Unquote(imp.Path.Value)
-		if err != nil {
-			return nil // parse error: proceed and let the compiler fail
-		}
-		if path == coverdataPath {
-			if imp.Name != nil {
-				// renaming import
-				if imp.Name.Name == "_" {
-					// Change blank import to named import
-					editor.Replace(
-						fset.Position(imp.Name.Pos()).Offset,
-						fset.Position(imp.Name.End()).Offset,
-						"coverdata")
-					coverdataName = "coverdata"
-				} else {
-					coverdataName = imp.Name.Name
-				}
-			} else {
-				// default import
-				coverdataName = "coverdata"
-			}
-			break
-		}
-	}
-	if coverdataName == "" {
-		// No existing import. Add a new one.
-		coverdataName = "coverdata"
-		editor.Insert(fset.Position(f.Name.End()).Offset, fmt.Sprintf("; import %q", coverdataPath))
-	}
+	editor.Insert(fset.Position(f.Name.End()).Offset, fmt.Sprintf("; import %s %q", coverdataName, coverdataPath))
 
 	// Append an init function.
 	var buf = bytes.NewBuffer(editor.Bytes())

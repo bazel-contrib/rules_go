@@ -18,10 +18,10 @@ var tests = []test{
 		name: "no imports",
 		in: `package main
 `,
-		out: `package main; import "github.com/bazelbuild/rules_go/go/tools/coverdata"
+		out: `package main; import goCover_coverdata "github.com/bazelbuild/rules_go/go/tools/coverdata"
 
 func init() {
-	coverdata.RegisterSrcPathMapping("some.importh/path/file.go", "src/path/file.go")
+	goCover_coverdata.RegisterSrcPathMapping("some.importh/path/file.go", "src/path/file.go")
 }
 `,
 	},
@@ -33,14 +33,14 @@ import (
 	"os"
 )
 `,
-		out: `package main; import "github.com/bazelbuild/rules_go/go/tools/coverdata"
+		out: `package main; import goCover_coverdata "github.com/bazelbuild/rules_go/go/tools/coverdata"
 
 import (
 	"os"
 )
 
 func init() {
-	coverdata.RegisterSrcPathMapping("some.importh/path/file.go", "src/path/file.go")
+	goCover_coverdata.RegisterSrcPathMapping("some.importh/path/file.go", "src/path/file.go")
 }
 `,
 	},
@@ -50,42 +50,12 @@ func init() {
 
 import "github.com/bazelbuild/rules_go/go/tools/coverdata"
 `,
-		out: `package main
+		out: `package main; import goCover_coverdata "github.com/bazelbuild/rules_go/go/tools/coverdata"
 
 import "github.com/bazelbuild/rules_go/go/tools/coverdata"
 
 func init() {
-	coverdata.RegisterSrcPathMapping("some.importh/path/file.go", "src/path/file.go")
-}
-`,
-	},
-	{
-		name: "existing _ import",
-		in: `package main
-
-import _ "github.com/bazelbuild/rules_go/go/tools/coverdata"
-`,
-		out: `package main
-
-import coverdata "github.com/bazelbuild/rules_go/go/tools/coverdata"
-
-func init() {
-	coverdata.RegisterSrcPathMapping("some.importh/path/file.go", "src/path/file.go")
-}
-`,
-	},
-	{
-		name: "existing renamed import",
-		in: `package main
-
-import cover0 "github.com/bazelbuild/rules_go/go/tools/coverdata"
-`,
-		out: `package main
-
-import cover0 "github.com/bazelbuild/rules_go/go/tools/coverdata"
-
-func init() {
-	cover0.RegisterSrcPathMapping("some.importh/path/file.go", "src/path/file.go")
+	goCover_coverdata.RegisterSrcPathMapping("some.importh/path/file.go", "src/path/file.go")
 }
 `,
 	},
@@ -98,7 +68,7 @@ func TestRegisterCoverage(t *testing.T) {
 			t.Errorf("writing input file: %v", err)
 			return
 		}
-		err := registerCoverage(filename, "some.importh/path/file.go", "src/path/file.go")
+		err := registerCoverage(filename, "goCover_coverdata", "some.importh/path/file.go", "src/path/file.go")
 		if err != nil {
 			t.Errorf("%q: %+v", test.name, err)
 			continue

@@ -30,3 +30,9 @@ once, both for code called by the test and for code called by the plugin. Also
 checks that an instrumented binary run by that test reports its coverage, prints
 no coverage warning and removes the counters that it converted, and that test
 processes that share a directory for raw counters report only their own.
+
+coverdata_name_test
+-------------------
+
+Checks that a package that imports or declares the name ``coverdata`` compiles
+with coverage instrumentation.
