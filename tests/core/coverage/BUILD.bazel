@@ -52,6 +52,15 @@ go_bazel_test(
 )
 
 go_bazel_test(
+    name = "plugin_coverage_test",
+    srcs = ["plugin_coverage_test.go"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+go_bazel_test(
     name = "reassign_flag_commandline_test",
     srcs = ["reassign_flag_commandline_test.go"],
 )

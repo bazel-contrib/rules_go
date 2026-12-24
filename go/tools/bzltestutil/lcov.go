@@ -16,11 +16,11 @@ package bzltestutil
 
 import (
 	"bufio"
-	"flag"
 	"fmt"
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -32,20 +32,45 @@ import (
 // Lock in the COVERAGE_DIR during test setup in case the test uses e.g. os.Clearenv.
 var coverageDir = os.Getenv("COVERAGE_DIR")
 
-// Also lock in the test flag set in case test overwrites it.
-var testFlags = flag.CommandLine
-
-// ConvertCoverToLcov converts the go coverprofile file coverage.dat.cover to
-// the expectedLcov format and stores it in coverage.dat, where it is picked up by
-// Bazel.
+// ConvertCoverToLcov stores the coverage of this process in the lcov format in
+// COVERAGE_DIR, where it is picked up by Bazel.
+// covDir is the directory for raw counters that the testing package selected.
+// process must write the raw counters of this process to dir, and the Go
+// coverage profile of the counters in dir to profile.
 // The conversion emits line and branch coverage, but not function coverage.
-func ConvertCoverToLcov() error {
-	inPath := testFlags.Lookup("test.coverprofile").Value.String()
-	in, err := os.Open(inPath)
-	if err != nil {
-		// This can happen if there are no tests and should not be an error.
-		log.Printf("Not collecting coverage: %s has not been created: %s", inPath, err)
+func ConvertCoverToLcov(covDir string, process func(dir, profile string) error) error {
+	if coverageDir == "" {
+		log.Printf("Not collecting coverage: COVERAGE_DIR is not set")
 		return nil
+	}
+
+	// covDir and the file of -test.coverprofile can be shared with other
+	// processes, for example if the test runs copies of itself. Use a private
+	// directory, so that the report has only the counters of this process. Go
+	// ignores directories in covDir. COVERAGE_DIR can have less space, because
+	// it is only for reports.
+	dir, err := os.MkdirTemp(covDir, "lcov")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	// This optional file lists the metadata of packages that are not linked
+	// into the test. Their lines belong in the report, with a count of zero.
+	const metaFiles = "metafiles.txt"
+	if data, err := os.ReadFile(filepath.Join(covDir, metaFiles)); err == nil {
+		if err := os.WriteFile(filepath.Join(dir, metaFiles), data, 0o666); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	profile := filepath.Join(dir, "profile")
+	if err := process(dir, profile); err != nil {
+		return err
+	}
+	in, err := os.Open(profile)
+	if err != nil {
+		return err
 	}
 	defer in.Close()
 
@@ -62,9 +87,11 @@ func ConvertCoverFromReaderToLcov(in io.Reader) error {
 	if err != nil {
 		return err
 	}
-	defer out.Close()
-
-	return convertCoverToLcov(in, out)
+	if err := convertCoverToLcov(in, out); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 var _coverLinePattern = regexp.MustCompile(`^(?P<path>.+):(?P<startLine>\d+)\.(?P<startColumn>\d+),(?P<endLine>\d+)\.(?P<endColumn>\d+) (?P<numStmt>\d+) (?P<count>\d+)$`)
@@ -80,7 +107,6 @@ const (
 func convertCoverToLcov(coverReader io.Reader, lcovWriter io.Writer) error {
 	cover := bufio.NewScanner(coverReader)
 	lcov := bufio.NewWriter(lcovWriter)
-	defer lcov.Flush()
 	currentPath := ""
 	var lineCounts map[uint32]uint32
 	for cover.Scan() {
@@ -132,12 +158,15 @@ func convertCoverToLcov(coverReader io.Reader, lcovWriter io.Writer) error {
 			}
 		}
 	}
+	if err := cover.Err(); err != nil {
+		return err
+	}
 	if currentPath != "" {
 		if err := emitLcovLines(lcov, currentPath, lineCounts); err != nil {
 			return err
 		}
 	}
-	return nil
+	return lcov.Flush()
 }
 
 func emitLcovLines(lcov io.StringWriter, path string, lineCounts map[uint32]uint32) error {

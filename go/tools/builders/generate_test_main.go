@@ -191,8 +191,12 @@ func main() {
 		testdeps.CoverSnapshotFunc = cfile.Snapshot
   		{{if eq .CoverFormat "lcov"}}
 			testdeps.CoverProcessTestDirFunc = func(dir string, covfile string, cm string, cpkg string, w io.Writer, selpkgs []string) error {
-				cfile.ProcessCoverTestDir(dir, covfile, cm, cpkg, w, selpkgs)
-				return bzltestutil.ConvertCoverToLcov()
+				if err := bzltestutil.ConvertCoverToLcov(dir, func(dir, profile string) error {
+					return cfile.ProcessCoverTestDir(dir, profile, cm, cpkg, io.Discard, selpkgs)
+				}); err != nil {
+					return err
+				}
+				return cfile.ProcessCoverTestDir(dir, covfile, cm, cpkg, w, selpkgs)
 			}
 		{{ else }}
 			testdeps.CoverProcessTestDirFunc = cfile.ProcessCoverTestDir

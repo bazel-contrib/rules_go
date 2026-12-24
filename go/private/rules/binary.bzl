@@ -138,6 +138,12 @@ def _needs_coverage_shim(go, ctx):
     if not go.coverage_enabled:
         return False
 
+    # A plugin shares the coverage counters and the exit hooks of the process
+    # that loads it. That process collects the counters of the plugin too, so a
+    # second collector would count everything twice.
+    if go.mode.linkmode == LINKMODE_PLUGIN:
+        return False
+
     covers = [depset(ctx.files.srcs)] if go.coverage_instrumented else []
     archives = [get_archive(dep) for dep in ctx.attr.deps]
 
