@@ -285,6 +285,20 @@ func buildInfoMain(module moduleInfo) debug.Module {
 	return debug.Module{Path: module.path, Version: module.version}
 }
 
+// withDefaultGODEBUG adds the DefaultGODEBUG setting after -trimpath, where
+// the go command records it.
+func withDefaultGODEBUG(settings []debug.BuildSetting, godebugDefault string) []debug.BuildSetting {
+	if godebugDefault == "" {
+		return settings
+	}
+	for i, s := range settings {
+		if s.Key == "-trimpath" {
+			return append(settings[:i+1], append([]debug.BuildSetting{{Key: "DefaultGODEBUG", Value: godebugDefault}}, settings[i+1:]...)...)
+		}
+	}
+	return append(settings, debug.BuildSetting{Key: "DefaultGODEBUG", Value: godebugDefault})
+}
+
 func buildInfoSettings(buildmode string, buildTags []string, race, msan, cover, go123ArchSettings bool) []debug.BuildSetting {
 	return buildInfoSettingsFromEnv(buildmode, buildTags, race, msan, cover, go123ArchSettings, os.Getenv)
 }

@@ -41,6 +41,8 @@ func link(args []string) error {
 	xdefs := multiFlag{}
 	packageMetadataFiles := multiFlag{}
 	importsFiles := multiFlag{}
+	godebugs := multiFlag{}
+	godebugDirectiveFiles := multiFlag{}
 	archives := archiveMultiFlag{}
 	flags := flag.NewFlagSet("link", flag.ExitOnError)
 	goenv := envFlags(flags)
@@ -67,6 +69,14 @@ func link(args []string) error {
 	buildmode := flags.String("buildmode", "", "Build mode used.")
 	flags.Var(&xdefs, "X", "A string variable to replace in the linked binary (repeated).")
 	flags.Var(&stamps, "stamp", "The name of a file with stamping values.")
+	// As with the go command, the main module's language version and godebug
+	// lines and the //go:debug directives of the main package determine the
+	// binary's default GODEBUG. The SDK's internal/godebugs table says which
+	// settings exist and which of them changed after that version.
+	godebugTablePath := flags.String("godebug_table", "", "Path to the SDK's src/internal/godebugs/table.go.")
+	godebugGoVersion := flags.String("godebug_go_version", "", "The go version of the main module's go.mod or go.work file.")
+	flags.Var(&godebugs, "godebug", "A key=value godebug line of the main module (repeated).")
+	flags.Var(&godebugDirectiveFiles, "godebug_directives", "A file with the //go:debug directives of the main package or a package under test (repeated, in order of precedence).")
 	if err := flags.Parse(builderArgs); err != nil {
 		return err
 	}
@@ -111,6 +121,33 @@ func link(args []string) error {
 		}
 	}
 
+	// cmd/go defaults a GOFIPS140 binary to GODEBUG=fips140=on. Do the same
+	// here, since the linker is invoked directly.
+	fips := os.Getenv("GOFIPS140") != "" && os.Getenv("GOFIPS140") != "off"
+	godebugDefault := ""
+	if *godebugTablePath != "" {
+		table, err := readGodebugTable(*godebugTablePath)
+		if err != nil {
+			return err
+		}
+		var directives []godebugDirective
+		for _, path := range godebugDirectiveFiles {
+			d, err := readGodebugDirectives(path)
+			if err != nil {
+				return err
+			}
+			directives = append(directives, d...)
+		}
+		godebugDefault, err = defaultGODEBUG(table, goverLocal(runtime.Version()), *godebugGoVersion, godebugs, directives, fips)
+		if err != nil {
+			return err
+		}
+	} else if fips {
+		// SDKs without a table, which only exist with a custom BUILD file
+		// for Go 1.24 and later, still get the GOFIPS140 default.
+		godebugDefault = "fips140=on"
+	}
+
 	// Build an importcfg file.
 	modinfo := ""
 	if shouldEmitBuildInfo(*buildmode) {
@@ -131,7 +168,7 @@ func link(args []string) error {
 		modinfo = modInfoData(
 			*mainPackagePath,
 			mainModule,
-			buildInfoSettings(*buildmode, build.Default.BuildTags, *race, *msan, *cover, go123OrLater),
+			withDefaultGODEBUG(buildInfoSettings(*buildmode, build.Default.BuildTags, *race, *msan, *cover, go123OrLater), godebugDefault),
 			modules,
 		)
 	}
@@ -162,12 +199,13 @@ func link(args []string) error {
 		}
 		return pkg, name, value, nil
 	}
-	// cmd/go defaults a GOFIPS140 binary to GODEBUG=fips140=on. Do the same
-	// here, since the linker is invoked directly. The linker keeps only the
-	// last -X for a symbol, so add to a value set through x_defs or
-	// gc_linkopts rather than setting it separately.
-	fips := os.Getenv("GOFIPS140") != "" && os.Getenv("GOFIPS140") != "off"
-	setFIPSDefault := fips
+	// The linker keeps only the last -X for a symbol, so the default GODEBUG
+	// comes first: a value set through x_defs or gc_linkopts replaces it, as
+	// -ldflags=-X does with the go command. fips140=on is added to such a
+	// value rather than set separately.
+	if godebugDefault != "" {
+		goargs = append(goargs, "-X", "runtime.godebugDefault="+godebugDefault)
+	}
 	for _, xdef := range xdefs {
 		pkg, name, value, err := parseXdef(xdef)
 		if err != nil {
@@ -184,16 +222,12 @@ func link(args []string) error {
 		if !missingKey {
 			if fips && pkg == "runtime" && name == "godebugDefault" {
 				value += ",fips140=on"
-				setFIPSDefault = false
 			}
 			goargs = append(goargs, "-X", fmt.Sprintf("%s.%s=%s", pkg, name, value))
 		}
 	}
-	if fips && addFIPSGodebugDefault(toolArgs) {
-		setFIPSDefault = false
-	}
-	if setFIPSDefault {
-		goargs = append(goargs, "-X", "runtime.godebugDefault=fips140=on")
+	if fips {
+		addFIPSGodebugDefault(toolArgs)
 	}
 
 	// Appended before toolArgs, so a -buildid in gc_linkopts still takes precedence.
