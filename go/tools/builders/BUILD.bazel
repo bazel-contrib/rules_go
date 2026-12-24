@@ -59,6 +59,19 @@ go_test(
 )
 
 go_test(
+    name = "nogo_config_test",
+    size = "small",
+    srcs = [
+        "generate_nogo_main.go",
+        "nogo_config_test.go",
+    ],
+    embed = [":nogo_srcs"],
+    deps = [
+        "@com_github_aymanbagabas_go_udiff//:go_default_library",
+    ],
+)
+
+go_test(
     name = "nogo_fix_test",
     size = "small",
     srcs = [
