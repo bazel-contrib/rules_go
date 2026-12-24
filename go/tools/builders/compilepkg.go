@@ -319,9 +319,13 @@ func compileArchive(
 		// https://github.com/golang/go/blob/go1.24.5/src/cmd/go/internal/work/exec.go#L1932
 		sum := sha256.Sum256([]byte(importPath))
 		coverVar := fmt.Sprintf("goCover_%x_", sum[:6])
+		// cgo derives the names of its C wrappers from the source, so the name of the
+		// coverdata import must be the same in all builds with the same importmap.
+		packagePathSum := sha256.Sum256([]byte(packagePath))
+		coverdataName := fmt.Sprintf("goCover_%x_coverdata", packagePathSum[:6])
 		if len(coverOut) > 0 {
 			coverageCfg = workDir + "pkgcfg.txt"
-			coverOut, err := instrumentForCoverage(goenv, importPath, packageName, coverIn, coverVar, coverMode, coverOut, workDir, relCoverPath, srcPathMapping)
+			coverOut, err := instrumentForCoverage(goenv, importPath, packageName, coverIn, coverVar, coverdataName, coverMode, coverOut, workDir, relCoverPath, srcPathMapping)
 			if err != nil {
 				return err
 			}
