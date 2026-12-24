@@ -2,7 +2,7 @@
 matrix:
   platform:
     - ubuntu2404
-    - ubuntu2004_arm64
+    - ubuntu2404_arm64
     - macos_arm64
     - windows
   # The full suite only runs on Bazel 8 and 9. Bazel 7 can't load the rules_cc
@@ -13,8 +13,8 @@ matrix:
     - 9.*
 
 tasks:
-  debian11_bazel7:
-    platform: debian11
+  debian12_bazel7:
+    platform: debian12
     bazel: 7.7.0 # minimum supported version of Bazel
     build_targets:
       - "//..."
@@ -58,8 +58,8 @@ tasks:
       - "//docs/..."
     test_targets:
       - "//docs/..."
-  debian11_zig_cc:
-    platform: debian11
+  debian12_zig_cc:
+    platform: debian12
     # TODO: Run on the default Bazel version again once hermetic_cc_toolchain
     # can be upgraded to a release that works with Bazel 9. Those require a
     # rules_cc that Bazel 7 cannot load, which would take the minimum version
