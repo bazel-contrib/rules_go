@@ -15,6 +15,7 @@
 package runfiles_test
 
 import (
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -25,6 +26,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/bazelbuild/rules_go/go/runfiles"
@@ -295,6 +297,11 @@ func TestFS_empty(t *testing.T) {
 			t.Errorf("got nonempty contents: %q", got)
 		}
 	})
+	t.Run("TestFS", func(t *testing.T) {
+		if err := testfs.TestFS(fsys, "__init__.py"); err != nil {
+			t.Error(err)
+		}
+	})
 	t.Run("Seek", func(t *testing.T) {
 		f, err := fsys.Open("__init__.py")
 		if err != nil {
@@ -312,6 +319,43 @@ func TestFS_empty(t *testing.T) {
 			t.Error("Seek(1, io.SeekStart) succeeded, want an error")
 		}
 	})
+}
+
+func TestFS_concurrentReadDir(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "file.txt")
+	if err := os.WriteFile(target, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Use a large manifest, so that unsynchronized calls also fail without the
+	// race detector.
+	var content strings.Builder
+	for i := range 10_000 {
+		fmt.Fprintf(&content, "my_repo/dir%d/file.txt %s\n", i, target)
+	}
+	manifest := filepath.Join(dir, "manifest")
+	if err := os.WriteFile(manifest, []byte(content.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fsys, err := runfiles.New(runfiles.ManifestFile(manifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			entries, err := fs.ReadDir(fsys, "my_repo/dir0")
+			if err != nil {
+				t.Error(err)
+			} else if len(entries) != 1 {
+				t.Errorf("got %d entries, want 1", len(entries))
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func TestFS_seek(t *testing.T) {
