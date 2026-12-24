@@ -35,6 +35,11 @@ load(
     "rpath",
 )
 load("//go/private:sdk.bzl", "parse_version")
+load(
+    "//go/private/rules:cgo.bzl",
+    "cgo_links_malloc",
+    "cgo_malloc_link_options",
+)
 
 def _format_archive(d):
     return "{}={}={}".format(d.label, d.importmap, d.file.path)
@@ -59,7 +64,8 @@ def emit_link(
         info_file = None,
         exec_group = None,
         buildinfo_main_package_path = None,
-        buildinfo_module_metadata = None):
+        buildinfo_module_metadata = None,
+        malloc = None):
     """See go/toolchains.rst#link for full documentation."""
 
     if archive == None:
@@ -94,6 +100,12 @@ def emit_link(
         extldflags.append("-Wl,-install_name,@rpath/" + executable.basename)
     gc_linkopts = gc_linkopts + go.mode.gc_linkopts
     gc_linkopts, extldflags = _extract_extldflags(gc_linkopts, extldflags)
+
+    malloc_link = None
+    if malloc and cgo_links_malloc(go):
+        malloc_link = cgo_malloc_link_options(go, malloc, archive.cgo_deps)
+        if not malloc_link.libs and not malloc_link.extldflags:
+            malloc_link = None
     builder_args = go.builder_args(go, "link")
     tool_args = go.tool_args(go)
 
@@ -174,13 +186,23 @@ def emit_link(
     # are stored. Binaries that require these will only work when installed in
     # the bazel execroot. Most binaries are only dynamically linked against
     # system libraries though.
+    cgo_libs = archive.cgo_deps.to_list()
+    if malloc_link:
+        cgo_libs = cgo_libs + malloc_link.libs
     cgo_rpaths = sorted(collections.uniq([
         f
-        for d in archive.cgo_deps.to_list()
+        for d in cgo_libs
         if has_shared_lib_extension(d.basename)
         for f in rpath.flags(go, d, executable = executable)
     ]))
     extldflags.extend(cgo_rpaths)
+
+    # The Go linker passes -extldflags after the cgo LDFLAGS of all packages, which
+    # contain the libraries from cdeps, so the malloc is linked after them like in
+    # cc_binary. If the only C code is from the standard library, the Go linker
+    # links internally and ignores the malloc, which Go code doesn't allocate from.
+    if malloc_link:
+        extldflags.extend(malloc_link.extldflags)
 
     # Process x_defs, and record whether stamping is used.
     stamp_x_defs_volatile = False
@@ -229,6 +251,8 @@ def emit_link(
         inputs_direct.append(buildinfo_module_metadata)
     if go.coverage_enabled and go.coverdata:
         inputs_direct.append(go.coverdata.data.file)
+    if malloc_link:
+        inputs_direct.extend(malloc_link.inputs)
     inputs_transitive = [
         archive.libs,
         archive.cgo_deps,

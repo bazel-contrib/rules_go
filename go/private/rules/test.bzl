@@ -50,6 +50,11 @@ load(
     "gc_linkopts",
 )
 load(
+    "//go/private/rules:malloc.bzl",
+    "MALLOC_ATTRS",
+    "malloc_for_target",
+)
+load(
     "//go/private/rules:transition.bzl",
     "go_transition",
     "non_go_transition",
@@ -196,6 +201,7 @@ def _go_test_impl(ctx):
         version_file = ctx.version_file,
         info_file = ctx.info_file,
         link_exec_group = "go_link",
+        malloc = malloc_for_target(ctx),
     )
 
     env = {
@@ -494,7 +500,7 @@ _go_test_kwargs = {
         "_allowlist_function_transition": attr.label(
             default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
         ),
-    },
+    } | MALLOC_ATTRS,
     "executable": True,
     "test": True,
     "exec_groups": {
@@ -524,6 +530,9 @@ _go_test_kwargs = {
     `--test_env=VAR=value <test_env_>`. You can terminate test execution after the first
     failure by passing the `--test_runner_fail_fast <test_runner_fail_fast_>` argument
     to Bazel. This is equivalent to passing `--test_arg=-failfast <test_arg_>`.
+
+    Like [go_binary], tests built with cgo link the target of `--custom_malloc`, if
+    set, when they are linked externally.
 
     To write structured testlog information to Bazel's `XML_OUTPUT_FILE`, tests
     ran with `bazel test` execute using a wrapper. This functionality can be
