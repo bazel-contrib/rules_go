@@ -1,12 +1,60 @@
-//go:build !windows
-
 package main
 
 import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+// Act as the cc wrapper when started through the path made by absCCLinker, as
+// the builder does. This doesn't require a C toolchain.
+func TestMain(m *testing.M) {
+	if verbFromName(os.Args[0]) == "cc" {
+		fmt.Print(os.Getenv("GO_CC"))
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func TestAbsCCLinker(t *testing.T) {
+	// Restore the variables set by absCCLinker after the test.
+	t.Setenv("GO_CC", "")
+	t.Setenv("GO_CC_ROOT", "")
+
+	args := []string{"-extld", "some-cc", "-extldflags", "-static"}
+	cleanup, err := absCCLinker(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+
+	extld := args[1]
+	if !filepath.IsAbs(extld) {
+		t.Errorf("-extld %q is not absolute", extld)
+	}
+	out, err := exec.Command(extld).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running %q: %v\n%s", extld, err, out)
+	}
+	if got := string(out); got != "some-cc" {
+		t.Errorf("%q ran as a wrapper for %q; want some-cc", extld, got)
+	}
+
+	if runtime.GOOS == "windows" {
+		info, err := os.Lstat(extld)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.Mode().IsRegular() {
+			t.Errorf("%q has mode %v; want a regular file, since symlinks need a privilege on Windows", extld, info.Mode())
+		}
+	}
+}
 
 func TestVerbFromName(t *testing.T) {
 	testCases := []struct {
