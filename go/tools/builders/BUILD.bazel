@@ -180,8 +180,14 @@ filegroup(
         "stdlib.go",
         "stdliblist.go",
     ] + select({
-        "@bazel_tools//src/conditions:windows": ["path_windows.go"],
-        "//conditions:default": ["path.go"],
+        "@bazel_tools//src/conditions:windows": [
+            "exportpipe_windows.go",
+            "path_windows.go",
+        ],
+        "//conditions:default": [
+            "exportpipe.go",
+            "path.go",
+        ],
     }),
     visibility = ["//visibility:public"],
 )
