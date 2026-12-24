@@ -327,8 +327,8 @@ func TestFS_concurrentReadDir(t *testing.T) {
 	if err := os.WriteFile(target, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Use a large manifest, so that unsynchronized calls also fail without the
-	// race detector.
+	// Use a large manifest, so that unsynchronized calls are likely to fail even
+	// without the race detector.
 	var content strings.Builder
 	for i := range 10_000 {
 		fmt.Fprintf(&content, "my_repo/dir%d/file.txt %s\n", i, target)
