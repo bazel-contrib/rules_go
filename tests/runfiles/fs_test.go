@@ -249,7 +249,7 @@ func testWalkDir(t *testing.T, r *runfiles.Runfiles) {
 func TestFS_empty(t *testing.T) {
 	dir := t.TempDir()
 	manifest := filepath.Join(dir, "manifest")
-	if err := os.WriteFile(manifest, []byte("__init__.py \n"), 0o600); err != nil {
+	if err := os.WriteFile(manifest, []byte("__init__.py \nmy_repo/pkg/__init__.py \n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fsys, err := runfiles.New(runfiles.ManifestFile(manifest), runfiles.ProgramName("/invalid"), runfiles.Directory("/invalid"))
@@ -298,7 +298,7 @@ func TestFS_empty(t *testing.T) {
 		}
 	})
 	t.Run("TestFS", func(t *testing.T) {
-		if err := testfs.TestFS(fsys, "__init__.py"); err != nil {
+		if err := testfs.TestFS(fsys, "__init__.py", "my_repo/pkg/__init__.py"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -319,6 +319,29 @@ func TestFS_empty(t *testing.T) {
 			t.Error("Seek(1, io.SeekStart) succeeded, want an error")
 		}
 	})
+}
+
+func TestFS_emptyFileWithChildren(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "asset.txt")
+	if err := os.WriteFile(target, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(dir, "manifest")
+	content := "my_repo/pkg/__init__.py \nmy_repo/pkg/__init__.py/asset.txt " + target + "\n"
+	if err := os.WriteFile(manifest, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fsys, err := runfiles.New(runfiles.ManifestFile(manifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Listing __init__.py as an empty file would silently hide asset.txt.
+	if _, err := fs.ReadDir(fsys, "my_repo/pkg"); err == nil {
+		t.Error("ReadDir succeeded, want an error")
+	} else if !strings.Contains(err.Error(), "my_repo/pkg/__init__.py") {
+		t.Errorf("error doesn't name the conflicting entry: %v", err)
+	}
 }
 
 func TestFS_concurrentReadDir(t *testing.T) {

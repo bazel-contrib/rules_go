@@ -186,9 +186,14 @@ func (m *manifest) open(name string) (fs.File, error) {
 	}
 
 	entries := make([]manifestDirEntry, 0, len(dir))
-	for e := range dir {
-		target, listed := m.index[path.Join(name, e)]
-		entries = append(entries, manifestDirEntry{e, target, listed})
+	for e, children := range dir {
+		link := path.Join(name, e)
+		target, listed := m.index[link]
+		entry := manifestDirEntry{name: e, path: target, listed: listed}
+		if listed && target == "" && len(children) > 0 {
+			entry.err = fmt.Errorf("runfiles: manifest lists %s as an empty file, but also files below it", link)
+		}
+		entries = append(entries, entry)
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].name < entries[j].name
@@ -202,6 +207,9 @@ type manifestDirEntry struct {
 	// listed is true if the manifest has an entry for exactly this name, and not
 	// just for files below it.
 	listed bool
+	// err is set if listing the entry would hide others, since an empty file
+	// can't have files below it.
+	err error
 }
 
 type manifestReadDirFile struct {
@@ -221,6 +229,9 @@ func (m *manifestReadDirFile) ReadDir(n int) ([]fs.DirEntry, error) {
 
 	dirEntries := make([]fs.DirEntry, 0, len(entries))
 	for _, e := range entries {
+		if e.err != nil {
+			return nil, e.err
+		}
 		var info fs.FileInfo
 		if !e.listed {
 			// The entry corresponds to a directory that is a prefix of some
