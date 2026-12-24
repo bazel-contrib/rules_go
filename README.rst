@@ -162,7 +162,9 @@ only tested on those listed above.
 
 Note: Since version v0.65.0, rules_go requires Bazel ≥ 7.7.0 to work.
 
-rules_go requires a Go SDK ≥ 1.20.
+Each minor release of rules_go supports the two major Go versions that are
+current when it ships (see the `Deprecation schedule`_). Older Go versions are
+supported on a best-effort basis: some features may not work with them.
 
 The ``master`` branch is only guaranteed to work with the latest version of Bazel.
 

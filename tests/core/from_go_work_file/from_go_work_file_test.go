@@ -106,7 +106,7 @@ use (
     .  // unused, just here to test the go.work parser
 )
 `,
-			want: "go1.20",
+			want: "go1.23.0",
 		},
 	} {
 		t.Run(test.desc, func(t *testing.T) {
