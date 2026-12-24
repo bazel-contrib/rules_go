@@ -29,9 +29,8 @@ import (
 // Lock in the COVERAGE_DIR during test setup in case the test uses e.g. os.Clearenv.
 var coverageDir = os.Getenv("COVERAGE_DIR")
 
-func AddExitHook() {
-	if coverageDir == "" {
-		log.Printf("Not collecting coverage: COVERAGE_DIR is not set")
+func init() {
+	if coverageDir == "" || os.Getenv("GOCOVERDIR") != "" {
 		return
 	}
 
@@ -39,13 +38,22 @@ func AddExitHook() {
 	// We redirect them to a scratch directory that we can ignore.
 	// Once we only support these recent versions we could consider using the built-in support.
 	// We could also leave this env var unset but that would result in a misleading warning
-	// that coverage is not being collected
+	// that coverage is not being collected.
+	// The Go runtime reads the variable before it runs the init functions of the main package,
+	// so AddExitHook would set it too late.
 	ignoredCoverageDir, err := os.MkdirTemp(os.Getenv("TEST_TMPDIR"), "ignored")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "creating temp dir for scratch coverage: %v\n", err)
 		return
 	}
 	os.Setenv("GOCOVERDIR", ignoredCoverageDir)
+}
+
+func AddExitHook() {
+	if coverageDir == "" {
+		log.Printf("Not collecting coverage: COVERAGE_DIR is not set")
+		return
+	}
 
 	exithook.Add(exithook.Hook{
 		F: func() {
@@ -54,6 +62,7 @@ func AddExitHook() {
 				fmt.Fprintf(os.Stderr, "create temp dir for coverage: %v\n", err)
 				return
 			}
+			defer os.RemoveAll(dir)
 
 			if err := coverage.WriteMetaDir(dir); err != nil {
 				fmt.Fprintf(os.Stderr, "write meta: %v\n", err)

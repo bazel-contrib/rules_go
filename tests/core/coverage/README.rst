@@ -21,3 +21,12 @@ with status 4 since the binary is not a test.
 This functionality isn't really complete. The generate test main package
 gathers and writes coverage data, and that's not present. This is just
 a regression test for a link error (`#2127`_).
+
+plugin_coverage_test
+--------------------
+
+Checks that the coverage of a test that loads a Go plugin counts each execution
+once, both for code called by the test and for code called by the plugin. Also
+checks that an instrumented binary run by that test reports its coverage, prints
+no coverage warning and removes the counters that it converted, and that test
+processes that share a directory for raw counters report only their own.
