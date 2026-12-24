@@ -7,6 +7,8 @@ go_tool_library(
         "coverage_visitor_go123.go",
         "coverage_visitor_go124.go",
         "exit_hook.go",
+        "exit_hook_go122.go",
+        "exit_hook_go123.go",
     ],
     importpath = "github.com/bazelbuild/rules_go/go/tools/bzltestutil/bincov",
     visibility = ["//visibility:public"],

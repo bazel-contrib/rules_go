@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"cmd/internal/cov"
 	"fmt"
-	"internal/runtime/exithook"
 	"log"
 	"os"
 	"runtime/coverage"
@@ -55,40 +54,37 @@ func AddExitHook() {
 		return
 	}
 
-	exithook.Add(exithook.Hook{
-		F: func() {
-			dir, err := os.MkdirTemp(os.Getenv("TEST_TMPDIR"), "coverage")
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "create temp dir for coverage: %v\n", err)
-				return
-			}
-			defer os.RemoveAll(dir)
+	addExitHook(func() {
+		dir, err := os.MkdirTemp(os.Getenv("TEST_TMPDIR"), "coverage")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "create temp dir for coverage: %v\n", err)
+			return
+		}
+		defer os.RemoveAll(dir)
 
-			if err := coverage.WriteMetaDir(dir); err != nil {
-				fmt.Fprintf(os.Stderr, "write meta: %v\n", err)
-				return
-			}
-			if err := coverage.WriteCountersDir(dir); err != nil {
-				fmt.Fprintf(os.Stderr, "write counters: %v\n", err)
-				return
-			}
+		if err := coverage.WriteMetaDir(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "write meta: %v\n", err)
+			return
+		}
+		if err := coverage.WriteCountersDir(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "write counters: %v\n", err)
+			return
+		}
 
-			buf := new(bytes.Buffer)
-			visitor := makeVisitor(buf)
+		buf := new(bytes.Buffer)
+		visitor := makeVisitor(buf)
 
-			verbosityLevel := 0
-			var flags cov.CovDataReaderFlags
-			reader := cov.MakeCovDataReader(visitor, []string{dir}, verbosityLevel, flags, nil)
-			if err := reader.Visit(); err != nil {
-				fmt.Fprintf(os.Stderr, "error: %v\n", err)
-				return
-			}
+		verbosityLevel := 0
+		var flags cov.CovDataReaderFlags
+		reader := cov.MakeCovDataReader(visitor, []string{dir}, verbosityLevel, flags, nil)
+		if err := reader.Visit(); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return
+		}
 
-			if err := bzltestutil.ConvertCoverFromReaderToLcov(buf); err != nil {
-				fmt.Fprintf(os.Stderr, "converting to lcov: %v\n", err)
-				return
-			}
-		},
-		RunOnFailure: true,
+		if err := bzltestutil.ConvertCoverFromReaderToLcov(buf); err != nil {
+			fmt.Fprintf(os.Stderr, "converting to lcov: %v\n", err)
+			return
+		}
 	})
 }

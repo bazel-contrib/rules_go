@@ -30,3 +30,9 @@ once, both for code called by the test and for code called by the plugin. Also
 checks that an instrumented binary run by that test reports its coverage, prints
 no coverage warning and removes the counters that it converted, and that test
 processes that share a directory for raw counters report only their own.
+
+cross_sdk_coverage_test
+-----------------------
+
+Checks that a test collects the coverage of a ``go_cross_binary`` that is built
+with a Go SDK older than 1.23, which registers exit hooks in a different way.
