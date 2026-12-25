@@ -114,7 +114,7 @@ require (
     github.com/bazelbuild/rules_go v0.53.0  // unused, just here to test the go.mod parser
 )
 `,
-			want: "go1.20",
+			want: "go1.23.0",
 		},
 	} {
 		t.Run(test.desc, func(t *testing.T) {

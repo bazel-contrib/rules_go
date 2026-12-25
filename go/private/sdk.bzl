@@ -17,7 +17,9 @@ load("//go/private:common.bzl", "executable_path")
 load("//go/private:nogo.bzl", "go_register_nogo")
 load("//go/private:platforms.bzl", "GOARCH_CONSTRAINTS", "GOOS_CONSTRAINTS")
 
-MIN_SUPPORTED_VERSION = (1, 20, 0)
+# The oldest Go version with which go/runfiles and coverage work. Older versions
+# are not rejected.
+_MIN_SUPPORTED_VERSION = (1, 23, 0)
 
 GOFIPS140_DOC = "EXPERIMENTAL: The GOFIPS140 mode to build with: 'off', 'latest', a snapshot in the SDK's lib/fips140 such as 'v1.0.0' or 'certified', or 'auto' to use the GOFIPS140 set in the SDK's go.env."
 
@@ -780,6 +782,8 @@ def _version_string(v):
     suffix = v[3] if _version_is_prerelease(v) else ""
     return ".".join([str(n) for n in v]) + suffix
 
+MIN_SUPPORTED_VERSION_STRING = _version_string(_MIN_SUPPORTED_VERSION)
+
 def _have_same_length(*lists):
     if not lists:
         fail("expected at least one list")
@@ -808,8 +812,8 @@ def go_register_toolchains(version = None, nogo = None, go_version = None, exper
             pv = parse_version(version)
             if not pv:
                 fail('go_register_toolchains: version must be a string like "1.20.1" or "host"')
-            if _version_less(pv, MIN_SUPPORTED_VERSION):
-                print("DEPRECATED: Go versions before {} are not supported and may not work".format(_version_string(MIN_SUPPORTED_VERSION)))
+            if _version_less(pv, _MIN_SUPPORTED_VERSION):
+                print("DEPRECATED: Go versions before {} are not supported and may not work".format(MIN_SUPPORTED_VERSION_STRING))
             go_download_sdk(
                 name = "go_sdk",
                 version = version,

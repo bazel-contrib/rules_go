@@ -47,7 +47,8 @@ containing sources for the Go toolchain and standard library and pre-compiled
 binaries for the same. You can download this from by visiting the `Go website`_
 and downloading a `binary distribution`_.
 
-rules_go requires Go SDK 1.20 or later.
+Each minor release of rules_go supports the two major Go versions that are
+current when it ships. Older Go versions are supported on a best-effort basis.
 
 There are several Bazel rules for obtaining and configuring a Go SDK:
 

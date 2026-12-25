@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("//go/private:sdk.bzl", "MIN_SUPPORTED_VERSION_STRING")
+
 def version_from_go_mod(module_ctx, go_mod_label):
     """Returns a version string from a go.mod file.
 
@@ -23,7 +25,7 @@ def version_from_go_mod(module_ctx, go_mod_label):
     Returns:
       a string containing the version of the Go SDK defined in go.mod
     """
-    return _version_from_go_file(module_ctx, go_mod_label, "go.mod", "1.20")
+    return _version_from_go_file(module_ctx, go_mod_label, "go.mod")
 
 def version_from_go_work(module_ctx, go_work_label):
     """Returns a version string from a go.work file.
@@ -36,9 +38,9 @@ def version_from_go_work(module_ctx, go_work_label):
     Returns:
       a string containing the version of the Go SDK defined in go.work
     """
-    return _version_from_go_file(module_ctx, go_work_label, "go.work", "1.20")
+    return _version_from_go_file(module_ctx, go_work_label, "go.work")
 
-def _version_from_go_file(module_ctx, file_label, expected_filename, default_version):
+def _version_from_go_file(module_ctx, file_label, expected_filename):
     _check_filename(file_label.name, expected_filename)
     file_content = module_ctx.read(file_label)
 
@@ -79,8 +81,8 @@ def _version_from_go_file(module_ctx, file_label, expected_filename, default_ver
         version = state["go"]
     if not version:
         # The Go language version defaults to 1.16 for go.mod and 1.18 for
-        # go.work, but rules_go cannot select an SDK older than Go 1.20.
-        version = default_version
+        # go.work, but rules_go does not support SDKs that old.
+        version = MIN_SUPPORTED_VERSION_STRING
 
     return version
 
