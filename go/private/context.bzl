@@ -85,6 +85,7 @@ CPP_TOOLCHAIN_TYPE = Label("@bazel_tools//tools/cpp:toolchain_type")
 CGO_ATTRS = {
     "_xcode_config": attr.label(default = configuration_field(fragment = "apple", name = "xcode_config_label")),
     "_pure_flag": attr.label(default = "//go/config:pure"),
+    "_cgo_copts": attr.label(default = "//go/config:cgo_copts"),
     "_pure_constraint": attr.label(default = "//go/toolchain:cgo_off"),
 }
 CGO_TOOLCHAINS = [
@@ -900,6 +901,9 @@ def cgo_context_data_impl(ctx):
     # TODO(jayconrod): keep the environment separate for different actions.
     env = {}
 
+    # Before --copt and friends so that they can override it.
+    cgo_copts = ctx.attr._cgo_copts[BuildSettingInfo].value
+
     c_compile_variables = cc_common.create_compile_variables(
         feature_configuration = feature_configuration,
         cc_toolchain = cc_toolchain,
@@ -913,7 +917,7 @@ def cgo_context_data_impl(ctx):
             feature_configuration = feature_configuration,
             action_name = C_COMPILE_ACTION_NAME,
             variables = c_compile_variables,
-        ) + ctx.fragments.cpp.copts + ctx.fragments.cpp.conlyopts,
+        ) + cgo_copts + ctx.fragments.cpp.copts + ctx.fragments.cpp.conlyopts,
     )
     env.update(cc_common.get_environment_variables(
         feature_configuration = feature_configuration,
@@ -930,7 +934,7 @@ def cgo_context_data_impl(ctx):
             feature_configuration = feature_configuration,
             action_name = CPP_COMPILE_ACTION_NAME,
             variables = cxx_compile_variables,
-        ) + ctx.fragments.cpp.copts + ctx.fragments.cpp.cxxopts,
+        ) + cgo_copts + ctx.fragments.cpp.copts + ctx.fragments.cpp.cxxopts,
     )
     env.update(cc_common.get_environment_variables(
         feature_configuration = feature_configuration,

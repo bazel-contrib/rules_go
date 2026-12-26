@@ -65,3 +65,11 @@ split_import_test
 Checks that when a package with ``cdeps`` is recompiled due to a split test,
 the input files from ``cdeps`` are included in the recompilation and are passed
 to the linker. Verifies `#2622`_.
+
+cgo_copts_test
+--------------
+
+Checks that ``--@io_bazel_rules_go//go/config:cgo_copts`` reaches the C and C++
+compiles of cgo code, that the ``copts`` (``cxxopts`` for C++) of a target
+override it, that each occurrence is one option kept whole, in order, and that
+it doesn't reach a plain ``cc_library``.
