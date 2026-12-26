@@ -17,6 +17,7 @@ package runfiles
 import (
 	"io"
 	"io/fs"
+	"path"
 	"runtime"
 	"sort"
 	"strings"
@@ -176,7 +177,7 @@ func (r renamedFileInfo) String() string { return fs.FormatFileInfo(r) }
 
 type emptyFile string
 
-func (f emptyFile) Stat() (fs.FileInfo, error) { return emptyFileInfo(f), nil }
+func (f emptyFile) Stat() (fs.FileInfo, error) { return emptyFileInfo(path.Base(string(f))), nil }
 func (f emptyFile) Read([]byte) (int, error)   { return 0, io.EOF }
 func (emptyFile) Close() error                 { return nil }
 

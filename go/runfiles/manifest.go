@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -66,7 +67,9 @@ type trie map[string]trie
 
 type manifest struct {
 	index map[string]string
-	trie  trie
+	// trie contains the path segments of all keys of index. It's only needed to
+	// list directories, so it's built by the first call.
+	trie func() trie
 }
 
 func (f ManifestFile) parse() (manifest, error) {
@@ -77,7 +80,7 @@ func (f ManifestFile) parse() (manifest, error) {
 	defer r.Close()
 
 	s := bufio.NewScanner(r)
-	m := manifest{make(map[string]string), nil}
+	index := make(map[string]string)
 	for s.Scan() {
 		line := s.Text()
 		var link, target string
@@ -97,14 +100,28 @@ func (f ManifestFile) parse() (manifest, error) {
 			link = fields[0]
 			target = fields[1]
 		}
-		m.index[link] = filepath.FromSlash(target)
+		index[link] = filepath.FromSlash(target)
 	}
 
 	if err := s.Err(); err != nil {
 		return manifest{}, fmt.Errorf("runfiles: error parsing manifest file %s: %w", f, err)
 	}
 
-	return m, nil
+	return manifest{index, sync.OnceValue(func() trie { return newTrie(index) })}, nil
+}
+
+func newTrie(index map[string]string) trie {
+	root := make(trie)
+	for k := range index {
+		current := root
+		for _, s := range strings.Split(k, "/") {
+			if current[s] == nil {
+				current[s] = make(trie)
+			}
+			current = current[s]
+		}
+	}
+	return root
 }
 
 func (m *manifest) path(s string) (string, error) {
@@ -152,23 +169,9 @@ func (m *manifest) open(name string) (fs.File, error) {
 	}
 
 	// At this point the file is not directly listed in the manifest (or
-	// contained in a directory that is). We lazily build a trie to allow
-	// efficient listing of the contents of intermediate directories.
-	if m.trie == nil {
-		m.trie = make(map[string]trie)
-		for k := range m.index {
-			segments := strings.Split(k, "/")
-			current := m.trie
-			for _, s := range segments {
-				if current[s] == nil {
-					current[s] = make(map[string]trie)
-				}
-				current = current[s]
-			}
-		}
-	}
-
-	dir := m.trie
+	// contained in a directory that is). We use a trie to allow efficient
+	// listing of the contents of intermediate directories.
+	dir := m.trie()
 	if name != "." {
 		segments := strings.Split(name, "/")
 		for _, s := range segments {
@@ -183,8 +186,14 @@ func (m *manifest) open(name string) (fs.File, error) {
 	}
 
 	entries := make([]manifestDirEntry, 0, len(dir))
-	for e := range dir {
-		entries = append(entries, manifestDirEntry{e, m.index[path.Join(name, e)]})
+	for e, children := range dir {
+		link := path.Join(name, e)
+		target, listed := m.index[link]
+		entry := manifestDirEntry{name: e, path: target, listed: listed}
+		if listed && target == "" && len(children) > 0 {
+			entry.err = fmt.Errorf("runfiles: manifest lists %s as an empty file, but also files below it", link)
+		}
+		entries = append(entries, entry)
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].name < entries[j].name
@@ -195,6 +204,12 @@ func (m *manifest) open(name string) (fs.File, error) {
 type manifestDirEntry struct {
 	name string
 	path string
+	// listed is true if the manifest has an entry for exactly this name, and not
+	// just for files below it.
+	listed bool
+	// err is set if listing the entry would hide others, since an empty file
+	// can't have files below it.
+	err error
 }
 
 type manifestReadDirFile struct {
@@ -214,11 +229,17 @@ func (m *manifestReadDirFile) ReadDir(n int) ([]fs.DirEntry, error) {
 
 	dirEntries := make([]fs.DirEntry, 0, len(entries))
 	for _, e := range entries {
+		if e.err != nil {
+			return nil, e.err
+		}
 		var info fs.FileInfo
-		if e.path == "" {
+		if !e.listed {
 			// The entry corresponds to a directory that is a prefix of some
 			// manifest entry. We represent it as a read-only directory.
 			info = dirFileInfo(e.name)
+		} else if e.path == "" {
+			// The entry corresponds to an empty file, which has no path.
+			info = emptyFileInfo(e.name)
 		} else {
 			// The entry corresponds to a real file in the manifest. The
 			// basename of the entry may differ from the basename of the path
