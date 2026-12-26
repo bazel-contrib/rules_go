@@ -86,6 +86,36 @@ func TestTransformArgs(t *testing.T) {
 			flags:    cgoAbsEnvFlags,
 			expected: []string{"-stdlib++-isystemRELATIVE/PATH"},
 		},
+		{
+			name:     "VFS overlay",
+			args:     []string{"-ivfsoverlay", "relative/path"},
+			flags:    cgoAbsEnvFlags,
+			expected: []string{"-ivfsoverlay", "RELATIVE/PATH"},
+		},
+		{
+			name:     "joined VFS overlay",
+			args:     []string{"-ivfsoverlayrelative/path"},
+			flags:    cgoAbsEnvFlags,
+			expected: []string{"-ivfsoverlayRELATIVE/PATH"},
+		},
+		{
+			name:     "VFS overlay forwarding",
+			args:     []string{"-Xclang", "-ivfsoverlay", "-Xclang", "relative/path"},
+			flags:    cgoAbsEnvFlags,
+			expected: []string{"-Xclang", "-ivfsoverlay", "-Xclang", "RELATIVE/PATH"},
+		},
+		{
+			name:     "driver VFS overlay",
+			args:     []string{"-vfsoverlay", "relative/path"},
+			flags:    cgoAbsEnvFlags,
+			expected: []string{"-vfsoverlay", "RELATIVE/PATH"},
+		},
+		{
+			name:     "linker VFS overlay",
+			args:     []string{"-Xlinker", "/vfsoverlay:relative/path"},
+			flags:    cgoAbsEnvFlags,
+			expected: []string{"-Xlinker", "/vfsoverlay:RELATIVE/PATH"},
+		},
 	}
 
 	for _, tc := range testCases {
