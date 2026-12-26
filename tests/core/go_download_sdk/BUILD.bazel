@@ -14,10 +14,10 @@ go_bazel_test(
 )
 
 sh_test(
-    name = "binary_wrapper_test",
+    name = "sdk_builder_test",
     size = "small",
-    srcs = ["binary_wrapper_test.sh"],
-    args = ["$(rootpath //go/private/rules:binary_wrapper.sh)"],
-    data = ["//go/private/rules:binary_wrapper.sh"],
+    srcs = ["sdk_builder_test.sh"],
+    args = ["$(rootpath //go/private/rules:sdk_builder.sh)"],
+    data = ["//go/private/rules:sdk_builder.sh"],
     target_compatible_with = ["@platforms//os:linux"],
 )

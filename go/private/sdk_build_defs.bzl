@@ -13,11 +13,9 @@
 # limitations under the License.
 
 load("@io_bazel_rules_go//go:def.bzl", "go_sdk")
-load("@io_bazel_rules_go//go/private:common.bzl", "RULES_GO_STDLIB_PREFIX")
 load("@io_bazel_rules_go//go/private:go_toolchain.bzl", "declare_go_toolchains")
-load("@io_bazel_rules_go//go/private/rules:binary.bzl", "go_tool_binary")
 load("@io_bazel_rules_go//go/private/rules:sdk.bzl", "package_list")
-load("@io_bazel_rules_go//go/private/rules:transition.bzl", "non_go_reset_target")
+load("@io_bazel_rules_go//go/private/rules:sdk_builder.bzl", "declare_sdk_builder")
 
 STDLIB_SRCS_EXCLUDE = [
     "src/**/*_test.go",
@@ -66,32 +64,7 @@ def define_sdk_repository_targets(
         version = version,
     )
 
-    go_tool_binary(
-        name = "builder",
-        srcs = ["@io_bazel_rules_go//go/tools/builders:builder_srcs"],
-        exec_compatible_with = exec_compatible_with,
-        ldflags = "-X main.rulesGoStdlibPrefix={}".format(RULES_GO_STDLIB_PREFIX),
-        # The .exe suffix is required on Windows and harmless on other platforms.
-        # Output attributes are not configurable, so we use it everywhere.
-        out_pack = "pack.exe",
-        out_covdata = "covdata.exe",
-        sdk = ":go_sdk",
-    )
-
-    non_go_reset_target(
-        name = "builder_reset",
-        dep = ":builder",
-    )
-
-    non_go_reset_target(
-        name = "pack_reset",
-        dep = ":pack.exe",
-    )
-
-    non_go_reset_target(
-        name = "covdata_reset",
-        dep = ":covdata.exe",
-    )
+    declare_sdk_builder(exec_compatible_with)
 
     # TODO(jayconrod): Gazelle depends on this file directly. This dependency
     # should be broken, and this rule should be folded into go_sdk.
@@ -105,10 +78,8 @@ def define_sdk_repository_targets(
     )
 
     declare_go_toolchains(
-        builder = ":builder_reset",
-        covdata = ":covdata_reset",
+        builder = ":builder",
         exec_goos = goos,
-        pack = ":pack_reset",
         sdk = ":go_sdk",
     )
 
