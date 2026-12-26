@@ -78,7 +78,7 @@ func compilePkg(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if err := goenv.checkFlagsAndSetGoroot(); err != nil {
+	if err := goenv.checkFlags(); err != nil {
 		return err
 	}
 	if importPath == "" {
@@ -458,7 +458,7 @@ func compileArchive(
 	// Cgo is assembled by cc above.
 	if len(srcs.sSrcs) > 0 && !haveCgo {
 		includeSet := map[string]struct{}{
-			filepath.Join(os.Getenv("GOROOT"), "pkg", "include"): {},
+			filepath.Join(goenv.goroot, "pkg", "include"): {},
 			workDir: {},
 		}
 		for _, hdr := range srcs.hSrcs {
@@ -530,7 +530,7 @@ func checkImportsAndBuildCfg(goenv *env, importPath string, srcs archiveSrcs, de
 	}
 
 	// Build an importcfg file for the compiler.
-	importcfgPath, err := buildImportcfgFileForCompile(imports, goenv.installSuffix, workDir)
+	importcfgPath, err := buildImportcfgFileForCompile(goenv, imports, workDir)
 	if err != nil {
 		return "", nil, err
 	}

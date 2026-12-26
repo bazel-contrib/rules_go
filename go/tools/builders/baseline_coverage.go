@@ -69,7 +69,7 @@ func baselineCoverage(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if err := goenv.checkFlagsAndSetGoroot(); err != nil {
+	if err := goenv.checkFlags(); err != nil {
 		return err
 	}
 	if outPath == "" {

@@ -47,7 +47,7 @@ func replicatePaths(paths ...string) replicateOption {
 
 // replicateSDK copies only declared sources: the physical SDK may contain files
 // that aren't inputs to the action when the builder runs outside a sandbox.
-func replicateSDK(root, dst string, srcs []string) error {
+func replicateSDK(root, dst string, srcs []string, snapshot bool) error {
 	if err := replicate(root, dst, replicatePaths("pkg/tool", "pkg/include")); err != nil {
 		return err
 	}
@@ -56,7 +56,6 @@ func replicateSDK(root, dst string, srcs []string) error {
 			return err
 		}
 	}
-	snapshot := fipsSnapshot()
 	for _, src := range srcs {
 		rel, err := filepath.Rel(root, abs(src))
 		if err != nil {

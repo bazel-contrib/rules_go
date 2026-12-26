@@ -3,10 +3,39 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestCommandGOROOT(t *testing.T) {
+	t.Setenv("GOROOT", "inherited")
+	e := &env{sdk: "sdk"}
+	if err := e.checkFlags(); err != nil {
+		t.Fatal(err)
+	}
+	if e.goroot != "inherited" {
+		t.Fatalf("inherited GOROOT = %q, want inherited", e.goroot)
+	}
+
+	e = &env{sdk: "sdk", goroot: "target"}
+	if err := e.checkFlags(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(overrides []string, want string) {
+		t.Helper()
+		cmd := e.command([]string{"go"}, overrides)
+		if got, _ := lookupEnv(cmd.Environ(), "GOROOT"); got != want {
+			t.Errorf("command GOROOT = %q, want %q", got, want)
+		}
+	}
+	check([]string{"GOROOT=linker"}, "linker")
+	check(nil, "target")
+	if got := os.Getenv("GOROOT"); got != "inherited" {
+		t.Errorf("parent GOROOT = %q, want inherited", got)
+	}
+}
 
 func TestVerbFromName(t *testing.T) {
 	testCases := []struct {
