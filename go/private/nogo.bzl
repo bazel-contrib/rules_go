@@ -37,9 +37,11 @@ def _go_register_nogo_impl(ctx):
     ctx.file(
         "scope.bzl",
         """
+NOGO = {nogo}
 INCLUDES = {includes}
 EXCLUDES = {excludes}
 """.format(
+            nogo = _label_repr(ctx.attr.nogo),
             includes = _scope_list_repr(ctx.attr.includes),
             excludes = _scope_list_repr(ctx.attr.excludes),
         ),
