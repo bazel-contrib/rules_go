@@ -16,7 +16,7 @@ Toolchain rules used by go.
 """
 
 load("//go/private:platforms.bzl", "PLATFORMS")
-load("//go/private:providers.bzl", "GoSDK")
+load("//go/private:providers.bzl", "GoSDK", "GoSDKToolsInfo")
 load("//go/private/actions:archive.bzl", "emit_archive")
 load("//go/private/actions:binary.bzl", "emit_binary")
 load("//go/private/actions:link.bzl", "emit_link")
@@ -25,6 +25,8 @@ load("//go/private/actions:stdlib.bzl", "emit_stdlib")
 def _go_toolchain_impl(ctx):
     sdk = ctx.attr.sdk[GoSDK]
     cross_compile = ctx.attr.goos != sdk.goos or ctx.attr.goarch != sdk.goarch
+    builder = ctx.attr.builder
+    sdk_tools = builder[GoSDKToolsInfo].tools if GoSDKToolsInfo in builder else {}
     return [
         ctx.attr.sdk[DefaultInfo],
         platform_common.ToolchainInfo(
@@ -48,6 +50,7 @@ def _go_toolchain_impl(ctx):
 
             # Internal fields -- may be read by emit functions.
             _builder = ctx.executable.builder,
+            _sdk_tools = sdk_tools,
             _pack = ctx.executable.pack,
             _covdata = ctx.executable.covdata,
         ),

@@ -27,6 +27,7 @@ load(
     "//extras:gomock.bzl",
     _gomock = "gomock",
 )
+load("//go/private:common.bzl", "GO_TOOLCHAIN_LABEL")
 load(
     "//go/private:context.bzl",
     _go_context = "go_context",
@@ -149,6 +150,23 @@ go_sdk = _go_sdk
 go_tool_library = _go_tool_library
 go_toolchain = _go_toolchain
 nogo = _nogo
+
+GO_TOOLCHAIN = GO_TOOLCHAIN_LABEL
+
+def go_sdk_tool(ctx, name):
+    """Returns a command executable from the rule's selected Go toolchain.
+
+    Args:
+        ctx: Rule context declaring GO_TOOLCHAIN in its toolchains.
+        name: Command name, such as "objdump".
+
+    Returns:
+        An executable File for actions using GO_TOOLCHAIN.
+    """
+    tool = ctx.toolchains[GO_TOOLCHAIN]._sdk_tools.get(name)
+    if tool == None:
+        fail("The selected Go SDK does not provide '{}'. Request it with go_sdk.tools and select an SDK containing it.".format(name))
+    return tool
 
 # This provider is deprecated and will be removed in a future release.
 # Use GoInfo instead.
