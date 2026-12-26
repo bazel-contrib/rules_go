@@ -11,4 +11,11 @@ go_test(
     deps = ["//go/runfiles"],
 )
 
+go_test(
+    name = "ldflags_test",
+    srcs = ["ldflags_test.go"],
+    data = [":stdlib_files"],
+    deps = ["//go/runfiles"],
+)
+
 stdlib_files(name = "stdlib_files")

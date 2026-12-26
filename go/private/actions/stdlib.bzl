@@ -161,8 +161,9 @@ def _build_stdlib(go):
     list_json, cache_dir = _build_stdlib_list_json(go)
     return GoStdLib(
         _list_json = list_json,
-        # runtime/cgo records CGO_LDFLAGS from this configuration in its
-        # package metadata. Keep the matching C++ toolchain files available
+        # runtime/cgo may record CGO_LDFLAGS from this configuration in its
+        # package metadata: always before Go 1.23, and later when the toolexec
+        # wrapper keeps them. Keep the matching C++ toolchain files available
         # when a later GoLink action replays those flags.
         cgo_link_inputs = go.cc_toolchain_files,
         libs = depset([pkg]),
