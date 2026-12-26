@@ -95,20 +95,10 @@ var cgoCoptsFlags = []string{
 	"--@io_bazel_rules_go//go/config:cgo_copts=-DCGO_COPTS_LIST=1,2",
 }
 
+// One build for every target: each source file checks its own case with #error.
 func TestCgoCopts(t *testing.T) {
-	for _, tc := range []struct {
-		desc, target string
-	}{
-		{"reaches C", "//:cgo_c"},
-		{"reaches C++", "//:cgo_cxx"},
-		{"target copts win", "//:cgo_target_copts"},
-		{"target cxxopts win for C++", "//:cgo_target_cxxopts"},
-		{"skips cc_library", "//:plain_cc"},
-	} {
-		t.Run(tc.desc, func(t *testing.T) {
-			if err := bazel_testing.RunBazel(append([]string{"build", tc.target}, cgoCoptsFlags...)...); err != nil {
-				t.Fatal(err)
-			}
-		})
+	args := append([]string{"build", "--keep_going"}, cgoCoptsFlags...)
+	if err := bazel_testing.RunBazel(append(args, "//:all")...); err != nil {
+		t.Fatal(err)
 	}
 }
