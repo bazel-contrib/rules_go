@@ -87,6 +87,14 @@ string_list_flag(
     visibility = ["//visibility:public"],
 )
 
+# C and C++ compiler options for cgo code only, unlike --copt. They come before
+# --copt, --conlyopt, --cxxopt and the copts of a target, which can override them.
+string_list_flag(
+    name = "cgo_copts",
+    build_setting_default = [],
+    visibility = ["//visibility:public"],
+)
+
 label_flag(
     name = "pgoprofile",
     build_setting_default = ":empty",

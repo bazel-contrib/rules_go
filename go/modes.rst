@@ -97,6 +97,15 @@ or using `Bazel configuration transitions`_.
 | but adds time to the initial build. Leave false unless you want to use       |
 | golangci-lint or another tool that relies on GOPACKAGESDRIVER.               |
 +------------------------+---------------------+-------------------------------+
+| :param:`cgo_copts`     | :type:`string_list` | :value:`[]`                   |
++------------------------+---------------------+-------------------------------+
+| C, C++ and Objective-C compiler options for cgo code only, unlike            |
+| ``--copt``, which also applies to ``cc_library`` targets. For example,       |
+| ``--@io_bazel_rules_go//go/config:cgo_copts=-O2``. They come before          |
+| ``--copt``, ``--conlyopt``, ``--cxxopt`` and the ``copts`` of a target,      |
+| which can override them. They also apply to the cgo packages of the          |
+| standard library, like ``CGO_CFLAGS`` does with ``go build``.                |
++------------------------+---------------------+-------------------------------+
 
 Platforms
 ---------
