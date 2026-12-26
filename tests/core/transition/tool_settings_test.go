@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func TestMain(m *testing.M) {
 	bazel_testing.TestMain(m, bazel_testing.Args{
 		Main: `
 -- BUILD.bazel --
-load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library", "nogo")
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library", "go_reset_target", "nogo")
 
 nogo(
     name = "my_nogo",
@@ -76,6 +77,18 @@ genrule(
     cmd = "$(location :plain) > $@",
     tools = [":plain"],
 )
+
+go_reset_target(
+    name = "reset_plain",
+    dep = ":plain",
+)
+
+genrule(
+    name = "reset_tool_user",
+    outs = ["reset_tool_user.txt"],
+    cmd = "$(location :reset_plain) > $@",
+    tools = [":reset_plain"],
+)
 -- main.go --
 package main
 
@@ -85,10 +98,12 @@ package lib
 `,
 		ModuleFileSuffix: `
 go_sdk = use_extension("@io_bazel_rules_go//go:extensions.bzl", "go_sdk")
-go_sdk.nogo(nogo = "//:my_nogo")
+` + registerNogo + `
 `,
 	})
 }
+
+const registerNogo = `go_sdk.nogo(nogo = "//:my_nogo")`
 
 // TestCommandLineSettingsReachTools verifies that a value set on the command
 // line applies to Go tool binaries. Tools have to run on the execution
@@ -510,18 +525,48 @@ func TestNoConfigurationForksByDefault(t *testing.T) {
 	}
 }
 
-// TestToolConfigurationDiffersFromExecOnlyInBootstrapNogo verifies that nogo,
-// which is built with go_tool_transition, differs from a plain exec tool in no
-// rules_go setting but bootstrap_nogo, the one that keeps it from analyzing
-// itself. Any further difference forks the configuration of everything the
+// TestToolConfigurationDiffersFromExecOnlyInBootstrapNogo verifies that a Go
+// tool built with go_tool_transition, such as nogo or the target of a
+// go_reset_target, differs from a plain exec tool in no rules_go setting but
+// bootstrap_nogo, the one that keeps nogo from analyzing itself, and that it
+// doesn't differ at all when no nogo is registered, as there is nothing to
+// bootstrap then. Any difference forks the configuration of everything the
 // tool resolves in it, e.g. the C++ toolchain.
 // Options outside rules_go's settings are not compared.
 func TestToolConfigurationDiffersFromExecOnlyInBootstrapNogo(t *testing.T) {
-	diffs := getGoOptions(t, execToolConfig(t), nogoConfig(t))
-	if len(diffs) != 1 || !strings.HasPrefix(diffs[0], "private:bootstrap_nogo=") {
-		t.Errorf("nogo differs from plain exec tools in %s, want only private:bootstrap_nogo",
-			strings.Join(diffs, ", "))
-	}
+	t.Run("nogo_registered", func(t *testing.T) {
+		exec := execToolConfig(t)
+		for name, hash := range map[string]string{"nogo": nogoConfig(t), "//:reset_plain": resetToolConfig(t)} {
+			diffs := getGoOptions(t, exec, hash)
+			if len(diffs) != 1 || !strings.HasPrefix(diffs[0], "private:bootstrap_nogo=") {
+				t.Errorf("%s differs from plain exec tools in %s, want only private:bootstrap_nogo",
+					name, strings.Join(diffs, ", "))
+			}
+		}
+	})
+
+	t.Run("no_nogo", func(t *testing.T) {
+		orig, err := os.ReadFile("MODULE.bazel")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(orig, []byte(registerNogo)) {
+			t.Fatalf("MODULE.bazel does not contain %s", registerNogo)
+		}
+		if err := os.WriteFile("MODULE.bazel", bytes.Replace(orig, []byte(registerNogo), nil, 1), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.WriteFile("MODULE.bazel", orig, 0o666); err != nil {
+				t.Errorf("restoring MODULE.bazel: %v", err)
+			}
+		})
+		exec, tool := execToolConfig(t), resetToolConfig(t)
+		if exec != tool {
+			t.Errorf("//:reset_plain differs from plain exec tools in %s, want the same configuration",
+				strings.Join(getGoOptions(t, exec, tool), ", "))
+		}
+	})
 }
 
 // execToolConfig returns the hash of the configuration of a plain exec tool,
@@ -529,6 +574,13 @@ func TestToolConfigurationDiffersFromExecOnlyInBootstrapNogo(t *testing.T) {
 func execToolConfig(t *testing.T) string {
 	return singleConfigHash(t, "deps(//:tool_user) intersect //:plain",
 		"expected //:tool_user to depend on //:plain in exactly one configuration, got %d")
+}
+
+// resetToolConfig returns the hash of the configuration of a Go tool built
+// with go_tool_transition, i.e. what //:reset_tool_user depends on //:plain in.
+func resetToolConfig(t *testing.T) string {
+	return singleConfigHash(t, "deps(//:reset_tool_user) intersect //:plain",
+		"expected //:reset_tool_user to depend on //:plain in exactly one configuration, got %d")
 }
 
 // nogoConfig returns the hash of the configuration of nogo.
