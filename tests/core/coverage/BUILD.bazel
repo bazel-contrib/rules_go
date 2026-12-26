@@ -66,6 +66,11 @@ go_bazel_test(
 )
 
 go_bazel_test(
+    name = "proto_coverage_test",
+    srcs = ["proto_coverage_test.go"],
+)
+
+go_bazel_test(
     name = "reassign_flag_commandline_test",
     srcs = ["reassign_flag_commandline_test.go"],
 )
