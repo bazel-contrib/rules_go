@@ -70,5 +70,6 @@ cgo_copts_test
 --------------
 
 Checks that ``--@io_bazel_rules_go//go/config:cgo_copts`` reaches the C and C++
-compiles of cgo code, that the ``copts`` of a target override it, and that it
-doesn't reach a plain ``cc_library``.
+compiles of cgo code, that the ``copts`` (``cxxopts`` for C++) of a target
+override it, that each occurrence is one option kept whole, in order, and that
+it doesn't reach a plain ``cc_library``.
