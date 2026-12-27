@@ -1,4 +1,5 @@
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
+load("@rules_cc//cc:cc_import.bzl", "cc_import")
 load("@rules_cc//cc:cc_toolchain_config_lib.bzl", "feature", "tool_path")  # buildifier: disable=deprecated-function
 load("@rules_cc//cc:defs.bzl", "cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
@@ -114,6 +115,49 @@ runtime_lib_inputs_test = analysistest.make(
     },
     config_settings = {
         "//command_line_option:extra_toolchains": str(Label("//tests/core/starlark/cgo:runtime_libs_test_cc_toolchain")),
+    },
+)
+
+def _extldflags_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    link_actions = [action for action in analysistest.target_actions(env) if action.mnemonic == "GoLink"]
+    asserts.equals(env, 1, len(link_actions), "expected exactly one GoLink action")
+
+    argv = link_actions[0].argv
+    extldflags = argv[argv.index("-extldflags") + 1]
+    for expected in [
+        "'-Wl,-rpath,/some dir'",
+        "\"-Wl,-rpath,/it's here\"",
+        # The Go linker can't take this one, but that must not fail the analysis.
+        "-Wl,-rpath,/it's \"here\"",
+        # -extldflags in gc_linkopts may contain multiple flags.
+        "-Wl,-rpath -Wl,/foo",
+    ]:
+        asserts.true(
+            env,
+            " " + expected + " " in " " + extldflags + " ",
+            "expected [{}] to be in -extldflags: [{}]".format(expected, extldflags),
+        )
+    asserts.true(
+        env,
+        any([
+            "'-Wl,-rpath," + origin + "/extldflags test.runfiles/" in extldflags
+            for origin in ["$ORIGIN", "@loader_path"]
+        ]),
+        "expected a quoted rpath for the runfiles directory in -extldflags: [{}]".format(extldflags),
+    )
+
+    return analysistest.end(env)
+
+extldflags_test = analysistest.make(
+    _extldflags_test_impl,
+    config_settings = {
+        "//command_line_option:extra_toolchains": str(Label("//tests/core/starlark/cgo:runtime_libs_test_cc_toolchain")),
+        "//command_line_option:linkopt": [
+            "-Wl,-rpath,/some dir",
+            "-Wl,-rpath,/it's here",
+            "-Wl,-rpath,/it's \"here\"",
+        ],
     },
 )
 
@@ -233,11 +277,40 @@ def cgo_test_suite():
         unexpected_linkopts = ["dummy.a"],
     )
 
+    cc_import(
+        name = "dummy_shared_lib",
+        shared_library = ":dummy.so",
+        tags = ["manual"],
+    )
+
+    go_binary(
+        name = "extldflags_binary",
+        srcs = [
+            "runtime_libs.cc",
+            "runtime_libs.go",
+        ],
+        out = "extldflags test",
+        cdeps = [":dummy_shared_lib"],
+        cgo = True,
+        gc_linkopts = [
+            "-extldflags",
+            "-Wl,-rpath -Wl,/foo",
+        ],
+        pure = "off",
+        tags = ["manual"],
+    )
+
+    extldflags_test(
+        name = "extldflags_test",
+        target_under_test = ":extldflags_binary",
+    )
+
     """Creates the test targets and test suite for cgo.bzl tests."""
     native.test_suite(
         name = "cgo_tests",
         tests = [
             ":dynamic_runtime_lib_inputs_test",
+            ":extldflags_test",
             ":missing_cc_toolchain_explicit_pure_off_test",
             ":static_runtime_lib_inputs_test",
             ":stdlib_runtime_lib_inputs_test",
