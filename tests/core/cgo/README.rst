@@ -1,5 +1,6 @@
 .. _#2067: https://github.com/bazelbuild/rules_go/issues/2067
 .. _#2622: https://github.com/bazelbuild/rules_go/issues/2622
+.. _#4878: https://github.com/bazelbuild/rules_go/issues/4878
 
 Basic cgo functionality
 =======================
@@ -65,3 +66,9 @@ split_import_test
 Checks that when a package with ``cdeps`` is recompiled due to a split test,
 the input files from ``cdeps`` are included in the recompilation and are passed
 to the linker. Verifies `#2622`_.
+
+copt_with_spaces_test
+---------------------
+
+Checks that the standard library can be built and listed with a compiler option
+that contains spaces. Verifies `#4878`_.

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -98,6 +99,57 @@ func TestTransformArgs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSetCgoFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		want  string
+	}{
+		{
+			name:  "quotes within a flag",
+			flags: []string{"-O2", `-DNAME="foo"`, `-DBOTH="it's"`, `-DPATH=C:\dir`},
+			want:  `-O2 -DNAME="foo" -DBOTH="it's" -DPATH=C:\dir`,
+		},
+		{
+			name:  "spaces",
+			flags: []string{"-DSUM=1 + 2", `-DTEXT="a  b"`, "-DCHAR=' '"},
+			want:  `'-DSUM=1 + 2' '-DTEXT="a  b"' "-DCHAR=' '"`,
+		},
+		{
+			name:  "leading quote",
+			flags: []string{`"foo"`, "'foo'"},
+			want:  `'"foo"' "'foo'"`,
+		},
+		{
+			name:  "empty flag",
+			flags: []string{"-Xclang", "", "-O2"},
+			want:  `-Xclang '' -O2`,
+		},
+		{
+			name:  "paths",
+			flags: []string{"-Isome/dir", "-isystem", "other dir", "-I/absolute"},
+			want:  "-I" + cgoAbsPlaceholder + "some/dir -isystem '" + cgoAbsPlaceholder + "other dir' -I/absolute",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CGO_CFLAGS", "")
+			if err := setCgoFlags("CGO_CFLAGS", tc.flags); err != nil {
+				t.Fatal(err)
+			}
+			if got := os.Getenv("CGO_CFLAGS"); got != tc.want {
+				t.Errorf("got %s, want %s", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("spaces and both kinds of quotes", func(t *testing.T) {
+		t.Setenv("CGO_CFLAGS", "")
+		if err := setCgoFlags("CGO_CFLAGS", []string{`-DLABEL="it's ready"`}); err == nil {
+			t.Errorf("got no error and CGO_CFLAGS=%s", os.Getenv("CGO_CFLAGS"))
+		}
+	})
 }
 
 func TestEncodeResponseFileArg(t *testing.T) {

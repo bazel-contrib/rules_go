@@ -32,9 +32,11 @@ import (
 )
 
 var (
-	// cgoEnvVars is the list of all cgo environment variable
-	cgoEnvVars = []string{"CGO_CFLAGS", "CGO_CXXFLAGS", "CGO_CPPFLAGS", "CGO_LDFLAGS"}
-	// cgoAbsEnvFlags are all the flags that need absolute path in cgoEnvVars
+	// cgoEnvVars is the list of all cgo environment variables that can come
+	// from the C toolchain. setCgoFlags sets the other ones.
+	cgoEnvVars = []string{"CGO_CXXFLAGS", "CGO_CPPFLAGS"}
+	// cgoAbsEnvFlags are all the flags that need absolute path in cgo
+	// environment variables
 	cgoAbsEnvFlags = []string{"-I", "-L", "-isysroot", "-isystem", "-internal-isystem", "-internal-externc-isystem", "-stdlib++-isystem", "-iquote", "-include", "-imacros", "-gcc-toolchain", "--sysroot", "-resource-dir", "-fsanitize-blacklist", "-fsanitize-ignorelist", "--warning-suppression-mappings", "-idirafter", "-isystem-after", "--include-directory-after "}
 	// cgoAbsPlaceholder is placed in front of flag values that must be absolutized
 	cgoAbsPlaceholder = "__GO_BAZEL_CC_PLACEHOLDER__"
@@ -264,17 +266,33 @@ func absCCCompiler(envNameList []string, argList []string) error {
 	}
 	for _, envName := range envNameList {
 		splitedEnv := strings.Fields(os.Getenv(envName))
-		transformArgs(splitedEnv, argList, func(s string) string {
-			if filepath.IsAbs(s) {
-				return s
-			}
-			return cgoAbsPlaceholder + s
-		})
+		transformArgs(splitedEnv, argList, addCgoAbsPlaceholder)
 		if err := os.Setenv(envName, strings.Join(splitedEnv, " ")); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// setCgoFlags sets an environment variable such as CGO_CFLAGS for the go
+// command. Relative paths get a placeholder, see absCCCompiler.
+func setCgoFlags(envName string, flags []string) error {
+	quoted := append([]string{}, flags...)
+	transformArgs(quoted, cgoAbsEnvFlags, addCgoAbsPlaceholder)
+	for i, flag := range quoted {
+		var err error
+		if quoted[i], err = quoteCgoFlag(flag); err != nil {
+			return fmt.Errorf("error setting %s: %w", envName, err)
+		}
+	}
+	return os.Setenv(envName, strings.Join(quoted, " "))
+}
+
+func addCgoAbsPlaceholder(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return cgoAbsPlaceholder + path
 }
 
 func runAndLogCommand(cmd *exec.Cmd, verbose bool) error {
@@ -586,6 +604,22 @@ func quotePathIfNeeded(path string) string {
 	}
 	// Escaping quotes is not supported, so we can assume path doesn't contain any quotes.
 	return "'" + path + "'"
+}
+
+// quoteCgoFlag quotes a flag for an environment variable such as CGO_CFLAGS.
+// The go command only recognizes quotes around a whole flag, and they can't be
+// escaped, so quotes elsewhere in a flag stay as they are.
+// https://github.com/golang/go/blob/06264b740e3bfe619f5e90359d8f0d521bd47806/src/cmd/internal/quoted/quoted.go#L25
+func quoteCgoFlag(flag string) (string, error) {
+	if flag != "" && flag[0] != '\'' && flag[0] != '"' && !strings.ContainsAny(flag, " \t\n\r") {
+		return flag, nil
+	}
+	for _, quote := range []string{"'", `"`} {
+		if !strings.Contains(flag, quote) {
+			return quote + flag + quote, nil
+		}
+	}
+	return "", fmt.Errorf("%s contains both single and double quotes and can't be quoted for the go command", flag)
 }
 
 func useResponseFile(path string, argLen int) bool {

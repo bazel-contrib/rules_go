@@ -207,6 +207,9 @@ func stdliblist(args []string) error {
 	out := flags.String("out", "", "Path to output go list json")
 	cachePath := flags.String("cache", "", "Path to use for GOCACHE")
 	export := flags.Bool("export", false, "Should -export be passed to go list")
+	var cgoCflags, cgoLdflags multiFlag
+	flags.Var(&cgoCflags, "cflag", "C compiler flag")
+	flags.Var(&cgoLdflags, "ldflag", "C linker flag")
 
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -258,6 +261,12 @@ func stdliblist(args []string) error {
 
 	if err := absCCCompiler(cgoEnvVars, cgoAbsEnvFlags); err != nil {
 		return fmt.Errorf("error modifying cgo environment to absolute path: %v", err)
+	}
+	if err := setCgoFlags("CGO_CFLAGS", cgoCflags); err != nil {
+		return err
+	}
+	if err := setCgoFlags("CGO_LDFLAGS", cgoLdflags); err != nil {
+		return err
 	}
 
 	// We want to keep the cache around so that the processed files can be used by other tools.

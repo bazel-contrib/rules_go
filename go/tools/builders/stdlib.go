@@ -41,6 +41,9 @@ func stdlib(args []string) error {
 	flags.Var(&packages, "package", "Packages to build")
 	var gcflags quoteMultiFlag
 	flags.Var(&gcflags, "gcflags", "Go compiler flags")
+	var cgoCflags, cgoLdflags multiFlag
+	flags.Var(&cgoCflags, "cflag", "C compiler flag")
+	flags.Var(&cgoLdflags, "ldflag", "C linker flag")
 	var fipsPackageList string
 	flags.StringVar(&fipsPackageList, "fips_package_list", "", "The file containing the list of packages in the GOFIPS140 snapshot")
 	if err := flags.Parse(args); err != nil {
@@ -107,14 +110,13 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 	sandboxPath := abs(".")
 
 	// Strip path prefix from source files in debug information.
-	os.Setenv("CGO_CFLAGS", os.Getenv("CGO_CFLAGS")+" "+strings.Join(defaultCFlags(output, cc), " "))
-	os.Setenv("CGO_LDFLAGS", os.Getenv("CGO_LDFLAGS")+" "+strings.Join(defaultLdFlags(), " "))
+	cgoCflags = append(cgoCflags, defaultCFlags(output, cc)...)
+	cgoLdflags = append(cgoLdflags, defaultLdFlags()...)
 
 	// Allow flags in CGO_LDFLAGS that wouldn't pass the security check.
 	// Workaround for golang.org/issue/42565.
 	var b strings.Builder
 	sep := ""
-	cgoLdflags, _ := splitQuoted(os.Getenv("CGO_LDFLAGS"))
 	for _, f := range cgoLdflags {
 		b.WriteString(sep)
 		sep = "|"
@@ -167,6 +169,12 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 
 	if err := absCCCompiler(cgoEnvVars, cgoAbsEnvFlags); err != nil {
 		return fmt.Errorf("error modifying cgo environment to absolute path: %v", err)
+	}
+	if err := setCgoFlags("CGO_CFLAGS", cgoCflags); err != nil {
+		return err
+	}
+	if err := setCgoFlags("CGO_LDFLAGS", cgoLdflags); err != nil {
+		return err
 	}
 
 	installArgs := goenv.goCmd("install")

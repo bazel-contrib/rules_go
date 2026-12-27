@@ -117,6 +117,51 @@ runtime_lib_inputs_test = analysistest.make(
     },
 )
 
+_STDLIB_COPTS = [
+    "-DSUM=1 + 2",
+    "-DNAME=\"foo\"",
+    # The go command can't take this one, but that must not fail the analysis.
+    "-DLABEL=\"it's ready\"",
+]
+_STDLIB_LINKOPTS = ["-Wl,-rpath,/some dir", "-Wl,-rpath,/other"]
+
+def _stdlib_cgo_flags_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    actions = {action.mnemonic: action for action in analysistest.target_actions(env)}
+    for mnemonic in ["GoStdlib", "GoStdlibList"]:
+        argv = actions[mnemonic].argv
+        for flag, expected in {"-cflag": _STDLIB_COPTS, "-ldflag": _STDLIB_LINKOPTS}.items():
+            values = [argv[i + 1] for i in range(len(argv) - 1) if argv[i] == flag]
+            for value in expected:
+                asserts.true(
+                    env,
+                    value in values,
+                    "expected {} to get '{}' as a single {}, got: '{}'".format(mnemonic, value, flag, values),
+                )
+
+    # -export is a boolean flag. The builder would stop parsing at a value after
+    # it and ignore all flags that follow.
+    argv = actions["GoStdlibList"].argv
+    after_export = argv[argv.index("-export") + 1]
+    asserts.true(
+        env,
+        after_export.startswith("-"),
+        "expected another flag after -export, got: '{}'".format(after_export),
+    )
+
+    return analysistest.end(env)
+
+stdlib_cgo_flags_test = analysistest.make(
+    _stdlib_cgo_flags_test_impl,
+    config_settings = {
+        "//command_line_option:copt": _STDLIB_COPTS,
+        "//command_line_option:extra_toolchains": str(Label("//tests/core/starlark/cgo:runtime_libs_test_cc_toolchain")),
+        "//command_line_option:linkopt": _STDLIB_LINKOPTS,
+        str(Label("//go/config:export_stdlib")): True,
+        str(Label("//go/config:pure")): False,
+    },
+)
+
 def cgo_test_suite():
     native.genrule(
         name = "configured_dummy_runtime_lib",
@@ -233,6 +278,11 @@ def cgo_test_suite():
         unexpected_linkopts = ["dummy.a"],
     )
 
+    stdlib_cgo_flags_test(
+        name = "stdlib_cgo_flags_test",
+        target_under_test = "//:stdlib",
+    )
+
     """Creates the test targets and test suite for cgo.bzl tests."""
     native.test_suite(
         name = "cgo_tests",
@@ -240,6 +290,7 @@ def cgo_test_suite():
             ":dynamic_runtime_lib_inputs_test",
             ":missing_cc_toolchain_explicit_pure_off_test",
             ":static_runtime_lib_inputs_test",
+            ":stdlib_cgo_flags_test",
             ":stdlib_runtime_lib_inputs_test",
         ],
     )
