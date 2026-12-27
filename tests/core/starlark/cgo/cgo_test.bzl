@@ -123,7 +123,7 @@ _STDLIB_COPTS = [
     # The go command can't take this one, but that must not fail the analysis.
     "-DLABEL=\"it's ready\"",
 ]
-_STDLIB_LINKOPTS = ["-Wl,-rpath,/some dir", "-Wl,-z,now"]
+_STDLIB_LINKOPTS = ["-Wl,-rpath,/some dir", "-Wl,-rpath,/other"]
 
 def _stdlib_cgo_flags_test_impl(ctx):
     env = analysistest.begin(ctx)
