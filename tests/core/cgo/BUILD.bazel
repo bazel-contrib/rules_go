@@ -423,7 +423,7 @@ go_test(
         "cgo_link_test.go",
         "cgo_ref.go",
     ],
-    cdeps = [":cgo_link_dep"],
+    cdeps = [":cgo link dep"],
     cgo = True,
 )
 
@@ -433,7 +433,8 @@ go_bazel_test(
 )
 
 cc_library(
-    name = "cgo_link_dep",
+    # The space checks that linker options are not split.
+    name = "cgo link dep",
     srcs = ["cgo_link_dep.c"],
 )
 
