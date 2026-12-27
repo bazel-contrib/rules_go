@@ -244,7 +244,7 @@ func generateCgoSources(goenv *env, baseWorkDir, subdir string, cgoSrcs, cSrcs, 
 	}
 
 	var ldflagsFile *os.File
-	combinedLdFlagsStr := strings.Join(combinedLdFlags, " ")
+	combinedLdFlagsStr := quoteLdFlags(combinedLdFlags)
 	if canUseLdflagsFile {
 		// Write linker flags to a temporary file instead of pasing via env variable.
 		// This avoids "argument list too long" error with extremely large CGO_LDFLAGS
@@ -556,10 +556,18 @@ func copyOrLinkFile(inPath, outPath string) error {
 	}
 }
 
-func formatLdFlagsFileContent(flags string) string {
-	shouldEscape, _ := onVersionOrHigher(27)
-	if shouldEscape {
-		return encodeResponseFileArg(flags) + "\n"
+// quoteLdFlags joins flags into one string for cgo, which splits it again with
+// its own copy of splitQuoted.
+func quoteLdFlags(flags []string) string {
+	escaper := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+	quoted := make([]string, len(flags))
+	for i, flag := range flags {
+		quoted[i] = `"` + escaper.Replace(flag) + `"`
 	}
-	return flags
+	return strings.Join(quoted, " ")
+}
+
+func formatLdFlagsFileContent(flags string) string {
+	useGCCFormat, _ := onVersionOrHigher(27)
+	return formatArgForResponseFile(flags, useGCCFormat)
 }

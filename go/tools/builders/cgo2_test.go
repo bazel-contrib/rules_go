@@ -17,6 +17,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -34,7 +35,46 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, os.Getenv("RULES_GO_TEST_C_COMPILER_DIAGNOSTIC"))
 		os.Exit(1)
 	}
+	if out, ok := os.LookupEnv("RULES_GO_TEST_CGO_LDFLAGS_OUT"); ok {
+		if err := fakeCgo(out); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
+}
+
+// fakeCgo writes the linker flags it receives to out, one per line, after
+// decoding them like cgo does.
+func fakeCgo(out string) error {
+	ldFlags := os.Getenv("CGO_LDFLAGS")
+	for i, arg := range os.Args {
+		if arg != "-ldflags" {
+			continue
+		}
+		content, err := os.ReadFile(strings.TrimPrefix(os.Args[i+1], "@"))
+		if err != nil {
+			return err
+		}
+		ldFlags = string(content)
+		if gccFormat, err := onVersionOrHigher(27); err != nil {
+			return err
+		} else if gccFormat {
+			args, err := splitQuoted(ldFlags)
+			if err != nil || len(args) != 1 {
+				return fmt.Errorf("want one argument in the response file, got %q, error %v", args, err)
+			}
+			ldFlags = args[0]
+		} else {
+			ldFlags = strings.NewReplacer(`\\`, `\`, `\n`, "\n").Replace(ldFlags)
+		}
+	}
+	flags, err := splitQuoted(ldFlags)
+	if err != nil {
+		return fmt.Errorf("splitting linker flags: %w, got %q", err, flags)
+	}
+	return os.WriteFile(out, []byte(strings.Join(flags, "\n")), 0666)
 }
 
 func fakeCCompiler(t *testing.T, supported, diagnostic string) string {
@@ -108,5 +148,47 @@ func TestCCompilerSupportsFlag(t *testing.T) {
 				t.Errorf("cCompilerSupportsFlag() = %t, want %t", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestGenerateCgoSourcesLdFlags(t *testing.T) {
+	t.Setenv("GOOS", "linux")
+	out := filepath.Join(t.TempDir(), "ldflags")
+	t.Setenv("RULES_GO_TEST_CGO_LDFLAGS_OUT", out)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	goenv := &env{sdk: t.TempDir()}
+	cgo := goenv.goTool("cgo")[0]
+	if err := os.MkdirAll(filepath.Dir(cgo), 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyOrLinkFile(exe, cgo); err != nil {
+		t.Fatal(err)
+	}
+
+	ldFlags := []string{
+		"-lm",
+		"-Wl,-rpath,$ORIGIN/lib",
+		"-Wl,-rpath,/opt/local libs",
+		"-Wl,-rpath,/opt/tab\tlibs",
+		`-Wl,-rpath,/opt/it's "my" libs`,
+		`-LC:\some\new dir`,
+	}
+	gen, err := generateCgoSources(goenv, t.TempDir(), "cgo", []string{"lib.go"}, nil, nil, nil, nil, nil, "example.com/lib", nil, nil, ldFlags, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(ldFlags, "-pthread")
+	if !reflect.DeepEqual(gen.combinedLdFlags, want) {
+		t.Errorf("combinedLdFlags = %q, want %q", gen.combinedLdFlags, want)
+	}
+	content, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Split(string(content), "\n"); !reflect.DeepEqual(got, want) {
+		t.Errorf("cgo got linker flags %q, want %q", got, want)
 	}
 }
