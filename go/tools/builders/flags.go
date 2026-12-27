@@ -120,54 +120,6 @@ func splitQuoted(s string) (r []string, err error) {
 	return args, err
 }
 
-// splitCgoFlags splits the value of a variable such as CGO_CFLAGS the way the
-// go command does. Unlike in splitQuoted, quotes only count around a whole
-// argument, and they can't be escaped.
-//
-// See https://github.com/golang/go/blob/go1.26.0/src/cmd/internal/quoted/quoted.go
-func splitCgoFlags(s string) ([]string, error) {
-	var args []string
-	for {
-		s = strings.TrimLeft(s, " \t\n\r")
-		if s == "" {
-			return args, nil
-		}
-		if quote := s[0]; quote == '"' || quote == '\'' {
-			end := strings.IndexByte(s[1:], quote)
-			if end < 0 {
-				return nil, fmt.Errorf("unclosed quote in %s", s)
-			}
-			args = append(args, s[1:end+1])
-			s = s[end+2:]
-			continue
-		}
-		end := strings.IndexAny(s, " \t\n\r")
-		if end < 0 {
-			end = len(s)
-		}
-		args = append(args, s[:end])
-		s = s[end:]
-	}
-}
-
-// joinCgoFlags is the inverse of splitCgoFlags.
-func joinCgoFlags(args []string) (string, error) {
-	quoted := make([]string, len(args))
-	for i, arg := range args {
-		switch {
-		case !strings.ContainsAny(arg, " \t\n\r") && !strings.HasPrefix(arg, `"`) && !strings.HasPrefix(arg, "'"):
-			quoted[i] = arg
-		case !strings.Contains(arg, "'"):
-			quoted[i] = "'" + arg + "'"
-		case !strings.Contains(arg, `"`):
-			quoted[i] = `"` + arg + `"`
-		default:
-			return "", fmt.Errorf("the go command can't take an option with spaces and both kinds of quotes: %s", arg)
-		}
-	}
-	return strings.Join(quoted, " "), nil
-}
-
 // tagFlag adds tags to the build.Default context. Tags are expected to be
 // formatted as a comma-separated list.
 type tagFlag struct{}

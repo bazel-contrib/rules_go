@@ -31,7 +31,7 @@ load(
     "//go/private:providers.bzl",
     "GoStdLib",
 )
-load("//go/private/actions:utils.bzl", "quote_cgo_flags", "quote_opts")
+load("//go/private/actions:utils.bzl", "quote_opts")
 
 def emit_stdlib(go):
     """Returns a standard library for the target configuration.
@@ -57,6 +57,7 @@ def _build_stdlib_list_json(go):
     args.add_all("-cache", [cache_dir], expand_directories = False)
     if go.export_stdlib:
         args.add("-export", go.export_stdlib)
+    _add_cgo_flags(go, args)
 
     inputs_direct = [sdk.go]
     inputs_transitive = [sdk.headers, sdk.srcs, sdk.libs, sdk.tools]
@@ -76,8 +77,8 @@ def _build_stdlib_list_json(go):
     return out, cache_dir
 
 def _stdlib_execution_requirements(go):
-    # Non-pure stdlib actions run cgo and pass C toolchain paths through
-    # CGO_CFLAGS/CGO_LDFLAGS. Bazel does not path-map environment values.
+    # Non-pure stdlib actions run cgo and pass C toolchain paths as strings, in
+    # CC and in the flags for cgo. Bazel does not path-map those.
     return SUPPORTS_PATH_MAPPING_REQUIREMENT if go.mode.pure else {}
 
 def _build_env(go):
@@ -86,6 +87,17 @@ def _build_env(go):
     if go.mode.pure:
         env.update({"CGO_ENABLED": "0"})
         return env
+
+    env.update({
+        "CGO_ENABLED": "1",
+        "CC": go.cgo_tools.c_compiler_path,
+    })
+
+    return env
+
+def _add_cgo_flags(go, args):
+    if go.mode.pure:
+        return
 
     # NOTE(#2545): avoid unnecessary dynamic link
     # go std library doesn't use C++, so should not have -lstdc++
@@ -97,14 +109,10 @@ def _build_env(go):
         for option in extldflags_from_cc_toolchain(go)
         if option not in ("-lstdc++", "-lc++", "-static") and option not in COVERAGE_OPTIONS_DENYLIST
     ]
-    env.update({
-        "CGO_ENABLED": "1",
-        "CC": go.cgo_tools.c_compiler_path,
-        "CGO_CFLAGS": quote_cgo_flags(go.cgo_tools.c_compile_options),
-        "CGO_LDFLAGS": quote_cgo_flags(ldflags),
-    })
 
-    return env
+    # Pass each flag separately. The builder quotes them for the go command.
+    args.add_all(go.cgo_tools.c_compile_options, before_each = "-cflag")
+    args.add_all(ldflags, before_each = "-ldflag")
 
 def _dirname(file):
     return file.dirname
@@ -133,6 +141,7 @@ def _build_stdlib(go):
         args.add(link_mode_flag)
 
     args.add("-gcflags", quote_opts(go.mode.gc_goopts))
+    _add_cgo_flags(go, args)
 
     sdk = go.sdk
     args.add_all(sdk.srcs, before_each = "-src")
