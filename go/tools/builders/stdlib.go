@@ -114,7 +114,10 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 	// Workaround for golang.org/issue/42565.
 	var b strings.Builder
 	sep := ""
-	cgoLdflags, _ := splitQuoted(os.Getenv("CGO_LDFLAGS"))
+	cgoLdflags, err := splitCgoFlags(os.Getenv("CGO_LDFLAGS"))
+	if err != nil {
+		return fmt.Errorf("parsing CGO_LDFLAGS: %w", err)
+	}
 	for _, f := range cgoLdflags {
 		b.WriteString(sep)
 		sep = "|"

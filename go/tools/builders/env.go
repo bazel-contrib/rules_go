@@ -263,14 +263,21 @@ func absCCCompiler(envNameList []string, argList []string) error {
 		return err
 	}
 	for _, envName := range envNameList {
-		splitedEnv := strings.Fields(os.Getenv(envName))
-		transformArgs(splitedEnv, argList, func(s string) string {
+		args, err := splitCgoFlags(os.Getenv(envName))
+		if err != nil {
+			return fmt.Errorf("parsing %s: %w", envName, err)
+		}
+		transformArgs(args, argList, func(s string) string {
 			if filepath.IsAbs(s) {
 				return s
 			}
 			return cgoAbsPlaceholder + s
 		})
-		if err := os.Setenv(envName, strings.Join(splitedEnv, " ")); err != nil {
+		value, err := joinCgoFlags(args)
+		if err != nil {
+			return fmt.Errorf("setting %s: %w", envName, err)
+		}
+		if err := os.Setenv(envName, value); err != nil {
 			return err
 		}
 	}

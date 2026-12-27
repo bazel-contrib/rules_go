@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -95,6 +96,57 @@ func TestTransformArgs(t *testing.T) {
 			transformArgs(args, tc.flags, upper)
 			if !reflect.DeepEqual(args, tc.expected) {
 				t.Errorf("got %v, want %v", args, tc.expected)
+			}
+		})
+	}
+}
+
+func TestAbsCCCompilerKeepsArgs(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  string
+		want []string
+	}{
+		{
+			name: "no quotes",
+			env:  " -O2  -DVALUE=1 ",
+			want: []string{"-O2", "-DVALUE=1"},
+		},
+		{
+			name: "relative path",
+			env:  "-Isome/dir -isystem other/dir",
+			want: []string{"-I" + cgoAbsPlaceholder + "some/dir", "-isystem", cgoAbsPlaceholder + "other/dir"},
+		},
+		{
+			name: "spaces",
+			env:  `'-DSUM=1 + 2' '-DTEXT="a  b"' "-DCHAR=' '" '-Isome dir'`,
+			want: []string{"-DSUM=1 + 2", `-DTEXT="a  b"`, "-DCHAR=' '", "-I" + cgoAbsPlaceholder + "some dir"},
+		},
+		{
+			name: "quotes and backslashes within an argument",
+			env:  `-DNAME="foo" -DBOTH="it's" -DPATH=C:\dir`,
+			want: []string{`-DNAME="foo"`, `-DBOTH="it's"`, `-DPATH=C:\dir`},
+		},
+		{
+			name: "argument in quotes",
+			env:  `'"foo"' -O2`,
+			want: []string{`"foo"`, "-O2"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, name := range []string{"CC", "GO_CC", "GO_CC_ROOT"} {
+				t.Setenv(name, os.Getenv(name))
+			}
+			t.Setenv("CGO_CFLAGS", tc.env)
+			if err := absCCCompiler([]string{"CGO_CFLAGS"}, cgoAbsEnvFlags); err != nil {
+				t.Fatal(err)
+			}
+			got, err := splitCgoFlags(os.Getenv("CGO_CFLAGS"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
 	}

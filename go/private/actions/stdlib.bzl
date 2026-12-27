@@ -31,7 +31,7 @@ load(
     "//go/private:providers.bzl",
     "GoStdLib",
 )
-load("//go/private/actions:utils.bzl", "quote_opts")
+load("//go/private/actions:utils.bzl", "quote_cgo_flags", "quote_opts")
 
 def emit_stdlib(go):
     """Returns a standard library for the target configuration.
@@ -100,8 +100,8 @@ def _build_env(go):
     env.update({
         "CGO_ENABLED": "1",
         "CC": go.cgo_tools.c_compiler_path,
-        "CGO_CFLAGS": " ".join(go.cgo_tools.c_compile_options),
-        "CGO_LDFLAGS": " ".join(ldflags),
+        "CGO_CFLAGS": quote_cgo_flags(go.cgo_tools.c_compile_options),
+        "CGO_LDFLAGS": quote_cgo_flags(ldflags),
     })
 
     return env
