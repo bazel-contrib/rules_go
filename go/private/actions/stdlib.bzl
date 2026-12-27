@@ -56,7 +56,7 @@ def _build_stdlib_list_json(go):
     args.add("-out", out)
     args.add_all("-cache", [cache_dir], expand_directories = False)
     if go.export_stdlib:
-        args.add("-export", go.export_stdlib)
+        args.add("-export")
     _add_cgo_flags(go, args)
 
     inputs_direct = [sdk.go]

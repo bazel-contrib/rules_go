@@ -139,6 +139,16 @@ def _stdlib_cgo_flags_test_impl(ctx):
                     "expected {} to get '{}' as a single {}, got: '{}'".format(mnemonic, value, flag, values),
                 )
 
+    # -export is a boolean flag. The builder would stop parsing at a value after
+    # it and ignore all flags that follow.
+    argv = actions["GoStdlibList"].argv
+    after_export = argv[argv.index("-export") + 1]
+    asserts.true(
+        env,
+        after_export.startswith("-"),
+        "expected another flag after -export, got: '{}'".format(after_export),
+    )
+
     return analysistest.end(env)
 
 stdlib_cgo_flags_test = analysistest.make(
@@ -147,6 +157,7 @@ stdlib_cgo_flags_test = analysistest.make(
         "//command_line_option:copt": _STDLIB_COPTS,
         "//command_line_option:extra_toolchains": str(Label("//tests/core/starlark/cgo:runtime_libs_test_cc_toolchain")),
         "//command_line_option:linkopt": _STDLIB_LINKOPTS,
+        str(Label("//go/config:export_stdlib")): True,
         str(Label("//go/config:pure")): False,
     },
 )
