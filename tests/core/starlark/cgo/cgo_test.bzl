@@ -147,6 +147,10 @@ def _extldflags_test_impl(ctx):
         "expected a quoted rpath for the runfiles directory in -extldflags: [{}]".format(extldflags),
     )
 
+    # An unquoted copy of an option would still be split.
+    asserts.equals(env, 1, extldflags.count("/some dir"))
+    asserts.equals(env, 1, extldflags.count("/extldflags test.runfiles/"))
+
     return analysistest.end(env)
 
 extldflags_test = analysistest.make(
