@@ -59,14 +59,6 @@ go_test(
     gc_linkopts = ["-X", "runtime.godebugDefault=panicnil=1"],
 )
 
--- bootstrap.patch --
---- a/go.env
-+++ b/go.env
-@@ -12,1 +12,3 @@
- GOTOOLCHAIN=auto
-+GOCACHE=off
-+GOTMPDIR=does-not-exist
-
 -- version_test.go --
 package version_test
 
@@ -432,7 +424,35 @@ func withModuleSDK(t *testing.T, sdkTags string) {
 	})
 }
 
-func TestBootstrapIgnoresSDKCacheAndTempDir(t *testing.T) {
+// The bootstrap must not clean a build cache that it doesn't own or depend on
+// a temporary directory set in the SDK's go.env.
+func TestBootstrapPreservesSDKCache(t *testing.T) {
+	cache := t.TempDir()
+	entry := filepath.Join(cache, "ab", "entry")
+	if err := os.Mkdir(filepath.Dir(entry), 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(entry, nil, 0666); err != nil {
+		t.Fatal(err)
+	}
+
+	patch := []byte(`--- a/go.env
++++ b/go.env
+@@ -10,3 +10,5 @@
+ # Automatically download newer toolchains as directed by go.mod files.
+ # See https://go.dev/doc/toolchain for details.
+ GOTOOLCHAIN=auto
++GOCACHE=` + cache + `
++GOTMPDIR=does-not-exist
+`)
+	if err := os.WriteFile("bootstrap.patch", patch, 0666); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove("bootstrap.patch"); err != nil {
+			t.Errorf("error removing bootstrap.patch: %v", err)
+		}
+	})
 	withModuleSDK(t, `go_sdk.download(
     name = "go_sdk",
     version = "1.24.0",
@@ -442,8 +462,12 @@ func TestBootstrapIgnoresSDKCacheAndTempDir(t *testing.T) {
 use_repo(go_sdk, "go_sdk")
 `)
 
-	if err := bazel_testing.RunBazel("build", "@go_sdk//:builder"); err != nil {
+	// A sandbox would hide the shared cache from the action.
+	if err := bazel_testing.RunBazel("build", "--spawn_strategy=local", "@go_sdk//:builder"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(entry); err != nil {
+		t.Errorf("bootstrap cleaned the SDK's build cache: %v", err)
 	}
 }
 

@@ -15,7 +15,6 @@
 package main
 
 import (
-	"errors"
 	"log"
 	"os"
 	"os/exec"
@@ -24,62 +23,58 @@ import (
 
 func main() {
 	log.SetFlags(0)
+	if err := bootstrap(os.Args[1], os.Args[2], os.Args[3], os.Args[4], os.Args[5:]); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func bootstrap(goBinary, pack, covdata, builder string, builderSrcs []string) error {
 	// On macOS, an unresolved SDK path makes go:embed see sandbox symlinks.
-	goBinary, err := filepath.EvalSymlinks(os.Args[1])
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	builder := os.Args[4]
-	if err := configureFIPS(builder); err != nil {
-		log.Fatal(err)
-	}
-
-	tool := goTool{path: goBinary, ldflags: os.Getenv("LD_FLAGS")}
-	err = bootstrap(tool, os.Args[2], os.Args[3], builder, os.Args[5:])
-	// The parent go run still needs the cache directory to update trim.txt.
-	if err := errors.Join(err, tool.run("clean", "-cache", "-modcache")); err != nil {
-		log.Fatal(err)
-	}
-}
-
-// FIPS snapshots need an absolute module cache before we restore the SDK's setting.
-func configureFIPS(builder string) error {
-	modCache, err := filepath.Abs(builder + ".modcache")
+	goBinary, err := filepath.EvalSymlinks(goBinary)
 	if err != nil {
 		return err
 	}
-	if err := os.Setenv("GOMODCACHE", modCache); err != nil {
+
+	// This is the default GOCACHE, so the builds below reuse the packages that
+	// go run compiled for this program. Naming it explicitly keeps them, and the
+	// cleanup, away from a cache configured by the SDK or the environment.
+	userCache, err := os.UserCacheDir()
+	if err != nil {
 		return err
 	}
-	return os.Unsetenv("GOFIPS140")
-}
-
-func bootstrap(tool goTool, pack, covdata, builder string, sources []string) error {
-	if err := tool.build(pack, "cmd/pack"); err != nil {
+	cache, err := filepath.Abs(filepath.Join(userCache, "go-build"))
+	if err != nil {
 		return err
 	}
-	if err := tool.build(covdata, "cmd/covdata"); err != nil {
+	env := append(os.Environ(),
+		"GOCACHE="+cache,
+		"GOMODCACHE="+filepath.Join(cache, "mod"),
+		"GOFIPS140=", // Use the SDK's default.
+	)
+	runGo := func(args ...string) error {
+		cmd := exec.Command(goBinary, args...)
+		cmd.Env = env
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		return cmd.Run()
+	}
+
+	// Cleanup is best effort. Windows can't delete this program if go run
+	// started it from a cache left behind by an interrupted action.
+	defer func() {
+		runGo("clean", "-modcache") // The module cache is read-only.
+		os.RemoveAll(cache)
+		// The parent go run still writes trim.txt when it exits.
+		os.MkdirAll(cache, 0o777)
+	}()
+
+	// Clear the build ID to make the binaries reproducible.
+	build := []string{"build", "-trimpath", `-ldflags=-buildid="" ` + os.Getenv("LD_FLAGS"), "-o"}
+	if err := runGo(append(build, pack, "cmd/pack")...); err != nil {
 		return err
 	}
-	return tool.build(builder, sources...)
-}
-
-type goTool struct {
-	path    string
-	ldflags string
-}
-
-func (tool goTool) build(output string, sources ...string) error {
-	// Clear the build ID to make the binary reproducible.
-	ldflags := `-ldflags=-buildid="" ` + tool.ldflags
-	args := []string{"build", "-trimpath", ldflags, "-o", output}
-	return tool.run(append(args, sources...)...)
-}
-
-func (tool goTool) run(args ...string) error {
-	cmd := exec.Command(tool.path, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	if err := runGo(append(build, covdata, "cmd/covdata")...); err != nil {
+		return err
+	}
+	return runGo(append(append(build, builder), builderSrcs...)...)
 }

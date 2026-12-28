@@ -7,7 +7,6 @@ load(
 )
 
 exports_files([
-    "bootstrap.env",
     "bootstrap.go",
     "library.bzl",
 ])

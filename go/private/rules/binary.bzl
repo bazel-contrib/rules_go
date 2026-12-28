@@ -583,14 +583,14 @@ def _go_tool_binary_impl(ctx):
 
     out = ctx.actions.declare_file(name)
 
-    # Stay in the execroot. bazel-out may be a symlink, so we can't walk
-    # back to the execroot from the output directory using "..".
+    # Bazel doesn't reserve this directory, so keep it outside the bin
+    # directory, where it can't collide with an output of another action.
+    home = out.root.path + "-tmp" + out.path.removeprefix(out.root.path)
+
     args = ctx.actions.args()
     args.add("run")
 
-    # Run the helper from $WORK even on a cache hit. Windows can't delete
-    # a running executable when the helper cleans the Go build cache.
-    args.add("-a")
+    # Match the helper's go build flags to share the standard library packages.
     args.add("-trimpath")
     args.add(ctx.file._bootstrap)
     args.add(sdk.go)
@@ -603,27 +603,25 @@ def _go_tool_binary_impl(ctx):
         "GOMAXPROCS": str(_GO_TOOL_BINARY_PROCS),
         "GOTOOLCHAIN": "local",
         "GO111MODULE": "off",
-        "GOENV": ctx.file._bootstrap_env.path,
+        "GOENV": "off",
         "GOEXPERIMENT": sdk.experiments,
-        # Worker defaults can redirect go clean -cache outside the action.
-        "GOCACHE": "",
-        "GOCACHEPROG": "",
-        "XDG_CACHE_HOME": "",
-        # Only the helper runs before we can set an absolute GOMODCACHE
-        # for unpacking the SDK's FIPS snapshot.
+        # FIPS snapshots need an absolute GOMODCACHE, which only the helper
+        # can provide. It restores the SDK's setting.
         "GOFIPS140": "off",
         # go run executes the helper here. The system temp directory may
         # be read-only or mounted noexec.
         "GOTMPDIR": out.dirname,
         "LD_FLAGS": ctx.attr.ldflags,
+        # The helper looks up its cache directory, which must be in home.
+        "XDG_CACHE_HOME": "",
     }
 
-    # We derive the Go cache from the relative sandbox home because we
-    # cannot know the absolute sandbox path ahead of time.
+    # Go rejects a relative GOCACHE and we don't know the absolute path of the
+    # execroot, but Go accepts a cache directory derived from a relative home.
     if sdk.goos == "windows":
-        env["LocalAppData"] = out.path + ".home"
+        env["LocalAppData"] = home
     else:
-        env["HOME"] = out.path + ".home"
+        env["HOME"] = home
 
         # Go reads the telemetry mode from a file and overwrites GOTELEMETRY.
         # With a relative HOME, tools running in SDK source directories miss
@@ -638,7 +636,7 @@ def _go_tool_binary_impl(ctx):
         arguments = [args],
         env = env,
         inputs = depset(
-            [ctx.file._bootstrap, ctx.file._bootstrap_env] + ctx.files.srcs,
+            [ctx.file._bootstrap] + ctx.files.srcs,
             transitive = [sdk.headers, sdk.srcs, sdk.libs, sdk.tools],
         ),
         toolchain = None,
@@ -672,10 +670,6 @@ go_tool_binary = rule(
         "_bootstrap": attr.label(
             allow_single_file = True,
             default = "//go/private/rules:bootstrap.go",
-        ),
-        "_bootstrap_env": attr.label(
-            allow_single_file = True,
-            default = "//go/private/rules:bootstrap.env",
         ),
     },
     executable = True,
