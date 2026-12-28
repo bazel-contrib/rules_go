@@ -128,6 +128,13 @@ testmain_without_exit
 Checks that TestMain without calling os.Exit directly works.
 Verifies `#34129`_ from Go 1.15.
 
+premature_exit_test
+-------------------
+
+Checks that a test which ends its process with status 0 before all tests have
+run fails, as with ``go test``. ``TestMain`` and child processes may still exit
+early.
+
 wrapper_test
 ------------
 

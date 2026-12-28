@@ -1,0 +1,135 @@
+// Copyright 2026 The Bazel Authors. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//    http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package premature_exit_test
+
+import (
+	"testing"
+
+	"github.com/bazelbuild/rules_go/go/tools/bazel_testing"
+)
+
+func TestMain(m *testing.M) {
+	bazel_testing.TestMain(m, bazel_testing.Args{
+		Main: `
+-- BUILD.bazel --
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
+
+go_test(
+    name = "os_exit_test",
+    srcs = ["os_exit_test.go"],
+)
+
+go_test(
+    name = "syscall_exit_test",
+    srcs = ["syscall_exit_test.go"],
+)
+
+go_test(
+    name = "test_main_exit_test",
+    srcs = ["test_main_exit_test.go"],
+)
+
+go_test(
+    name = "child_exit_test",
+    srcs = ["child_exit_test.go"],
+)
+
+-- os_exit_test.go --
+package os_exit
+
+import (
+	"os"
+	"testing"
+)
+
+func TestExit(t *testing.T) {
+	os.Exit(0)
+}
+
+-- syscall_exit_test.go --
+package syscall_exit
+
+import (
+	"syscall"
+	"testing"
+)
+
+func TestExit(t *testing.T) {
+	syscall.Exit(0)
+}
+
+-- test_main_exit_test.go --
+package test_main_exit
+
+import (
+	"os"
+	"testing"
+)
+
+func TestMain(m *testing.M) {
+	os.Exit(0)
+}
+
+func TestSkipped(t *testing.T) {
+	t.Fatal("not reached")
+}
+
+-- child_exit_test.go --
+package child_exit
+
+import (
+	"os"
+	"os/exec"
+	"testing"
+)
+
+func TestChild(t *testing.T) {
+	if os.Getenv("CHILD") != "" {
+		os.Exit(0)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestChild$")
+	cmd.Env = append(os.Environ(), "CHILD=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
+`,
+	})
+}
+
+func TestExitFromTestFails(t *testing.T) {
+	targets := []string{"//:os_exit_test"}
+	if bazel_testing.BazelMajorVersion() >= 8 {
+		// Bazel 7 doesn't check TEST_PREMATURE_EXIT_FILE.
+		targets = append(targets, "//:syscall_exit_test")
+	}
+	for _, target := range targets {
+		t.Run(target, func(t *testing.T) {
+			err := bazel_testing.RunBazel("test", target)
+			if err == nil {
+				t.Fatal("expected bazel test to have failed")
+			}
+			if xerr, ok := err.(*bazel_testing.StderrExitError); !ok || xerr.Err.ExitCode() != 3 {
+				t.Fatalf("expected bazel test to fail with exit code 3 (TESTS_FAILED), got: %s", err)
+			}
+		})
+	}
+}
+
+func TestOtherExitsPass(t *testing.T) {
+	if err := bazel_testing.RunBazel("test", "//:test_main_exit_test", "//:child_exit_test"); err != nil {
+		t.Fatal(err)
+	}
+}
