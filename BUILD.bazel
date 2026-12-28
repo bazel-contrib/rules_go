@@ -102,6 +102,16 @@ go_config(
     gc_linkopts = "//go/config:gc_linkopts",
     gotags = "//go/config:tags",
     linkmode = "//go/config:linkmode",
+    mips = select({
+        "//go/constraints/mips:hardfloat": "hardfloat",
+        "//go/constraints/mips:softfloat": "softfloat",
+        "//conditions:default": None,
+    }),
+    mips64 = select({
+        "//go/constraints/mips64:hardfloat": "hardfloat",
+        "//go/constraints/mips64:softfloat": "softfloat",
+        "//conditions:default": None,
+    }),
     msan = "//go/config:msan",
     pgoprofile = "//go/config:pgoprofile",
     pure = "//go/config:pure",

@@ -1,0 +1,28 @@
+package(
+    default_visibility = ["//visibility:public"],
+)
+
+# Represents the floating-point instruction set support for the target
+# platform based on the general mips64/mips64le architectures.
+# GOMIPS64 is set based on the chosen constraint_value.
+# See https://go.dev/wiki/MinimumRequirements#mips64
+constraint_setting(
+    name = "mips64",
+)
+
+constraint_value(
+    name = "hardfloat",
+    constraint_setting = ":mips64",
+)
+
+constraint_value(
+    name = "softfloat",
+    constraint_setting = ":mips64",
+)
+
+filegroup(
+    name = "all_files",
+    testonly = True,
+    srcs = glob(["**"]),
+    visibility = ["//visibility:public"],
+)
