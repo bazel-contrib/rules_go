@@ -332,7 +332,7 @@ def _merge_embed(source, embed):
         source["cxxopts"] = s.cxxopts
         source["clinkopts"] = s.clinkopts
 
-def _dedup_archives(archives):
+def dedup_archives(archives):
     """Returns a list of archives without duplicate import paths.
 
     Earlier archives take precedence over later targets. This is intended to
@@ -465,7 +465,7 @@ def new_go_info(
     for e in getattr(attr, "embed", []):
         _merge_embed(go_info, e)
 
-    go_info["deps"] = _dedup_archives(go_info["deps"])
+    go_info["deps"] = dedup_archives(go_info["deps"])
 
     x_defs = go_info["x_defs"]
 

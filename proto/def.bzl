@@ -35,6 +35,7 @@ load(
     "CGO_ATTRS",
     "CGO_FRAGMENTS",
     "CGO_TOOLCHAINS",
+    "dedup_archives",
     "new_go_info",
     rule_maybe_needs_cc_toolchain = "maybe_needs_cc_toolchain",
 )
@@ -114,6 +115,10 @@ def _proto_library_to_source(_go, attr, source, merge):
     for compiler in compilers:
         if GoInfo in compiler:
             merge(source, compiler[GoInfo])
+
+    # The packages in deps come first, so they replace the ones that the compilers bring for the same
+    # import path. A program can then use its own version of a runtime library such as gRPC.
+    source["deps"] = dedup_archives(source["deps"])
 
 def _go_proto_library_maybe_needs_cc_toolchain(ctx):
     compilers = [ctx.attr.compiler] if ctx.attr.compiler else ctx.attr.compilers

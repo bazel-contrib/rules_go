@@ -22,6 +22,12 @@ transitive_test
 Checks that `go_proto_library`_ can import a proto dependency that is
 embedded in a `go_library`_. Verifies `#1422`_.
 
+deps_replace_compiler_deps_test
+-------------------------------
+
+Checks that a package in the ``deps`` of `go_proto_library`_ replaces the
+package with the same import path that a compiler brings.
+
 adjusted_import_test
 --------------------
 
