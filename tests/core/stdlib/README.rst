@@ -15,6 +15,6 @@ non-reproducible, even though they don't affect the final binary.
 ldflags_test
 ------------
 
-Checks that the archives of the standard library don't record the linker flags
-of the C toolchain. These flags may name output directories, which would make
-the archives differ between configurations. ``GoLink`` passes the flags itself.
+Checks that the archives of the standard library record the linker flags of the
+C toolchain, except the ones that name output directories. Those would make the
+archives differ between configurations. ``GoLink`` passes them itself.

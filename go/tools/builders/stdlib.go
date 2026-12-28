@@ -108,10 +108,22 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 
 	// Strip path prefix from source files in debug information.
 	os.Setenv("CGO_CFLAGS", os.Getenv("CGO_CFLAGS")+" "+strings.Join(defaultCFlags(output, cc), " "))
-	toolchainLdflags := len(strings.Fields(os.Getenv("CGO_LDFLAGS")))
+	if strings.Contains(os.Getenv("CGO_LDFLAGS"), outputRoot) {
+		// The toolexec wrapper removes the flags that name output directories
+		// from the ones that cgo records. The go command then searches for all
+		// flags in the recorded ones. Before Go 1.26.11 and 1.27.4 that search
+		// runs past the end, and panics, if the last recorded flags are the
+		// first of all flags. This first flag is never recorded.
+		os.Setenv("CGO_LDFLAGS", "-L"+outputRoot+" "+os.Getenv("CGO_LDFLAGS"))
+	}
 	os.Setenv("CGO_LDFLAGS", os.Getenv("CGO_LDFLAGS")+" "+strings.Join(defaultLdFlags(), " "))
 
-	// Allow flags in CGO_LDFLAGS that wouldn't pass the security check.
+	if err := absCCCompiler(cgoEnvVars, cgoAbsEnvFlags); err != nil {
+		return fmt.Errorf("error modifying cgo environment to absolute path: %v", err)
+	}
+
+	// Allow flags in CGO_LDFLAGS that wouldn't pass the security check. They must
+	// be allowed in the form that cgo records, so after absCCCompiler.
 	// Workaround for golang.org/issue/42565.
 	var b strings.Builder
 	sep := ""
@@ -165,15 +177,6 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 	buildFlags = append(buildFlags, "-gcflags=all="+strings.Join(gcflags, " "))
 	buildFlags = append(buildFlags, "-ldflags=all="+strings.Join(ldflags, " "))
 	buildFlags = append(buildFlags, "-asmflags=all="+strings.Join(asmflags, " "))
-
-	if err := absCCCompiler(cgoEnvVars, cgoAbsEnvFlags); err != nil {
-		return fmt.Errorf("error modifying cgo environment to absolute path: %v", err)
-	}
-
-	// GoLink passes the linker flags of the C toolchain itself. They name
-	// output directories, so recording them in the archives as well would make
-	// the standard library differ between configurations.
-	os.Setenv(unrecordedLdflagsEnv, strings.Join(strings.Fields(os.Getenv("CGO_LDFLAGS"))[:toolchainLdflags], " "))
 
 	installArgs := goenv.goCmd("install")
 	installArgs = append(installArgs, buildFlags...)

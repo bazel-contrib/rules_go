@@ -24,12 +24,12 @@ import (
 	"syscall"
 )
 
-// unrecordedLdflagsEnv holds the linker flags that cgo must not record in the
-// archives it generates code for.
-const unrecordedLdflagsEnv = "GO_UNRECORDED_LDFLAGS"
+// outputRoot is the start of the execution root relative paths of all output
+// directories.
+const outputRoot = "bazel-out/"
 
 // filterBuildID executes the tool on the command line, filtering out any
-// -buildid arguments and the linker flags in unrecordedLdflagsEnv. It is
+// -buildid arguments and the linker flags that cgo must not record. It is
 // intended to be used with -toolexec.
 func filterBuildID(args []string) error {
 	newArgs := make([]string, 0, len(args))
@@ -42,12 +42,13 @@ func filterBuildID(args []string) error {
 		newArgs = append(newArgs, arg)
 	}
 	if len(newArgs) > 0 && strings.TrimSuffix(filepath.Base(newArgs[0]), ".exe") == "cgo" {
-		unrecorded := strings.Fields(os.Getenv(unrecordedLdflagsEnv))
 		for i, arg := range newArgs {
 			if ldflags, ok := strings.CutPrefix(arg, "-ldflags="); ok {
-				newArgs[i] = "-ldflags=" + dropLdflags(ldflags, unrecorded)
+				newArgs[i] = "-ldflags=" + dropOutputDirLdflags(ldflags)
 			}
 		}
+		// Before Go 1.23 the flags are in the environment.
+		os.Setenv("CGO_LDFLAGS", dropOutputDirLdflags(os.Getenv("CGO_LDFLAGS")))
 	}
 	if runtime.GOOS == "windows" {
 		cmd := exec.Command(newArgs[0], newArgs[1:]...)
@@ -59,14 +60,13 @@ func filterBuildID(args []string) error {
 	}
 }
 
-// dropLdflags removes the flags in unrecorded, which are next to each other,
-// from the quoted flags that the go command passes to cgo.
-//
-// The go command then searches for all the flags it passed in the ones that cgo
-// recorded. Before Go 1.26.11 and 1.27.4 that search runs past the end, and
-// panics, if the last recorded flags are the first of those it passed. All flags
-// are kept then.
-func dropLdflags(ldflags string, unrecorded []string) string {
+// dropOutputDirLdflags removes the flags that name an output directory from the
+// quoted flags that the go command passes to cgo. They would make the archives
+// differ between configurations, and GoLink passes them itself. The other flags
+// are kept: they can have an effect on the libraries that follow them, and GoLink
+// doesn't pass the ones of C toolchain features that only the standard library
+// has.
+func dropOutputDirLdflags(ldflags string) string {
 	var quoted, flags []string
 	for rest := strings.TrimSpace(ldflags); rest != ""; rest = strings.TrimSpace(rest) {
 		q, err := strconv.QuotedPrefix(rest)
@@ -81,17 +81,56 @@ func dropLdflags(ldflags string, unrecorded []string) string {
 		flags = append(flags, flag)
 		rest = rest[len(q):]
 	}
-	for start := 0; start+len(unrecorded) <= len(flags); start++ {
-		end := start + len(unrecorded)
-		if strings.Join(flags[start:end], "\n") == strings.Join(unrecorded, "\n") {
-			kept := append(quoted[:start:start], quoted[end:]...)
-			for i := range kept {
-				if strings.HasPrefix(strings.Join(quoted, " "), strings.Join(kept[i:], " ")) {
-					return ldflags
-				}
-			}
-			return strings.Join(kept, " ")
+	var kept []string
+	for start, end := 0, 0; start < len(flags); start = end {
+		end = start + ldflagLen(flags[start:])
+		if !strings.Contains(strings.Join(flags[start:end], " "), outputRoot) {
+			kept = append(kept, quoted[start:end]...)
 		}
 	}
-	return ldflags
+	return strings.Join(kept, " ")
+}
+
+// ldflagsWithPathArg are the flags of C compilers and linkers that take a path
+// from the next argument.
+var ldflagsWithPathArg = map[string]bool{
+	"-B":                     true,
+	"-F":                     true,
+	"-L":                     true,
+	"-R":                     true,
+	"-T":                     true,
+	"--dynamic-linker":       true,
+	"-dynamic-linker":        true,
+	"--dynamic-list":         true,
+	"-exported_symbols_list": true,
+	"-force_load":            true,
+	"-gcc-toolchain":         true,
+	"-isysroot":              true,
+	"--just-symbols":         true,
+	"-resource-dir":          true,
+	"-rpath":                 true,
+	"--rpath":                true,
+	"-rpath-link":            true,
+	"--rpath-link":           true,
+	"--sysroot":              true,
+	"-syslibroot":            true,
+	"--version-script":       true,
+}
+
+// ldflagLen returns the number of arguments that the first flag in flags has,
+// including its value.
+func ldflagLen(flags []string) int {
+	n := 1
+	flag := strings.TrimPrefix(flags[0], "-Wl,")
+	if flag == "-Xlinker" && len(flags) > 1 {
+		n = 2
+		flag = flags[1]
+	}
+	if ldflagsWithPathArg[flag] && len(flags) > n {
+		if flags[n] == "-Xlinker" && len(flags) > n+1 {
+			n++
+		}
+		n++
+	}
+	return n
 }

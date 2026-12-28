@@ -17,70 +17,50 @@ package main
 
 import "testing"
 
-func TestDropLdflags(t *testing.T) {
+func TestDropOutputDirLdflags(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		ldflags    string
-		unrecorded []string
-		want       string
+		name    string
+		ldflags string
+		want    string
 	}{
 		{
-			name:       "toolchain flags",
-			ldflags:    `"-Lout/lib" "-lc++" "-pthread" "-lresolv"`,
-			unrecorded: []string{"-Lout/lib", "-lc++"},
-			want:       `"-pthread" "-lresolv"`,
+			name:    "output directories",
+			ldflags: `"-fuse-ld=lld" "-Lbazel-out/cfg/bin/lib" "-Wl,-rpath,bazel-out/cfg/bin/lib" "bazel-out/cfg/bin/libunwind.a" "-lresolv"`,
+			want:    `"-fuse-ld=lld" "-lresolv"`,
 		},
 		{
-			name:       "after a sanitizer flag",
-			ldflags:    `"-fsanitize=memory" "-Lout/lib" "-pthread"`,
-			unrecorded: []string{"-Lout/lib"},
-			want:       `"-fsanitize=memory" "-pthread"`,
+			name:    "no output directory",
+			ldflags: `"-Wl,--push-state,-no-as-needed" "-fsanitize=address" "-Lexternal/toolchain/lib" "-pthread"`,
+			want:    `"-Wl,--push-state,-no-as-needed" "-fsanitize=address" "-Lexternal/toolchain/lib" "-pthread"`,
 		},
 		{
-			name:       "no toolchain flags",
-			ldflags:    `"-pthread" "-lresolv"`,
-			unrecorded: nil,
-			want:       `"-pthread" "-lresolv"`,
+			name:    "path in the next argument",
+			ldflags: `"-L" "bazel-out/cfg/bin/lib" "--sysroot" "external/sysroot" "-Wl,-rpath" "-Wl,bazel-out/cfg/bin/lib" "-pthread"`,
+			want:    `"--sysroot" "external/sysroot" "-pthread"`,
 		},
 		{
-			name:       "flags the go command was not given",
-			ldflags:    `"-pthread"`,
-			unrecorded: []string{"-Lout/lib"},
-			want:       `"-pthread"`,
+			name:    "path after a forwarding flag",
+			ldflags: `"-Xlinker" "-rpath" "-Xlinker" "bazel-out/cfg/bin/lib" "-Xlinker" "bazel-out/cfg/bin/a.lds" "-Xlinker" "-z" "-Xlinker" "now"`,
+			want:    `"-Xlinker" "-z" "-Xlinker" "now"`,
 		},
 		{
-			name:       "kept flag starts with the first flag",
-			ldflags:    `"-L" "out/lib" "-Lother"`,
-			unrecorded: []string{"-L", "out/lib"},
-			want:       `"-Lother"`,
+			name:    "input after a flag without a path",
+			ldflags: `"-pie" "bazel-out/cfg/bin/crt1.o" "-pthread"`,
+			want:    `"-pie" "-pthread"`,
 		},
 		{
-			name:       "only kept flag is the first flag",
-			ldflags:    `"-pthread" "-Lout/lib" "-pthread"`,
-			unrecorded: []string{"-pthread", "-Lout/lib"},
-			want:       `"-pthread" "-Lout/lib" "-pthread"`,
+			name:    "flag without its argument",
+			ldflags: `"-pthread" "-L"`,
+			want:    `"-pthread" "-L"`,
 		},
 		{
-			name:       "last kept flag is the first flag",
-			ldflags:    `"-lpthread" "-Lout/lib" "-pthread" "-lpthread"`,
-			unrecorded: []string{"-lpthread", "-Lout/lib"},
-			want:       `"-lpthread" "-Lout/lib" "-pthread" "-lpthread"`,
-		},
-		{
-			name:       "last kept flags are the first flags",
-			ldflags:    `"-pthread" "-lresolv" "-Lout/lib" "-pthread" "-lresolv"`,
-			unrecorded: []string{"-pthread", "-lresolv", "-Lout/lib"},
-			want:       `"-pthread" "-lresolv" "-Lout/lib" "-pthread" "-lresolv"`,
-		},
-		{
-			name:       "first flag is not the last kept flag",
-			ldflags:    `"-pthread" "-Lout/lib" "-pthread" "-lresolv"`,
-			unrecorded: []string{"-pthread", "-Lout/lib"},
-			want:       `"-pthread" "-lresolv"`,
+			name:    "not quoted",
+			ldflags: `-Lbazel-out/cfg/bin/lib`,
+			want:    `-Lbazel-out/cfg/bin/lib`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := dropLdflags(tc.ldflags, tc.unrecorded); got != tc.want {
+			if got := dropOutputDirLdflags(tc.ldflags); got != tc.want {
 				t.Errorf("got %s, want %s", got, tc.want)
 			}
 		})

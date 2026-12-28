@@ -1,5 +1,3 @@
-//go:build go1.23
-
 /* Copyright 2026 The Bazel Authors. All rights reserved.
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -27,7 +25,7 @@ import (
 	"github.com/bazelbuild/rules_go/go/runfiles"
 )
 
-func TestToolchainLdflagsNotRecorded(t *testing.T) {
+func TestOutputDirLdflagsNotRecorded(t *testing.T) {
 	stdlibPkgDir, err := runfiles.Rlocation("_main/stdlib_/pkg")
 	if err != nil {
 		t.Fatal(err)
@@ -42,12 +40,17 @@ func TestToolchainLdflagsNotRecorded(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		// The flags are set by force_rebuild_transition in stdlib_files.bzl.
 		if d.Name() == "cgo.a" {
 			foundCgo = true
+			for _, dir := range []string{"stdlib_test_dir", "stdlib_test_quote_dir"} {
+				if !bytes.Contains(archive, []byte(dir)) {
+					t.Errorf("%s does not record the linker flag of the C toolchain with %s", path, dir)
+				}
+			}
 		}
-		// Set by force_rebuild_transition in stdlib_files.bzl.
-		if bytes.Contains(archive, []byte("stdlib_test_linkopt")) {
-			t.Errorf("%s records the linker flags of the C toolchain", path)
+		if bytes.Contains(archive, []byte("stdlib_test_output_dir")) {
+			t.Errorf("%s records a linker flag that names an output directory", path)
 		}
 		return nil
 	})
