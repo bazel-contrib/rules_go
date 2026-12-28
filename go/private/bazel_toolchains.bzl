@@ -20,7 +20,7 @@ Go rules and with them @io_bazel_rules_nogo.
 """
 
 load("@bazel_skylib//lib:selects.bzl", "selects")
-load("//go/private:common.bzl", "GO_TOOLCHAIN")
+load("//go/private:common.bzl", "GO_TOOLCHAIN_LABEL")
 load("//go/private:platforms.bzl", "PLATFORMS")
 
 def declare_bazel_toolchains(
@@ -146,18 +146,18 @@ def declare_bazel_toolchains(
             continue
 
         cgo_constraints = (
-            "@io_bazel_rules_go//go/toolchain:cgo_off",
-            "@io_bazel_rules_go//go/toolchain:cgo_on",
+            str(Label("//go/toolchain:cgo_off")),
+            str(Label("//go/toolchain:cgo_on")),
         )
         constraints = [c for c in p.constraints if c not in cgo_constraints]
 
         native.toolchain(
             # keep in sync with generate_toolchain_names
             name = prefix + "go_" + p.name,
-            toolchain_type = GO_TOOLCHAIN,
+            toolchain_type = GO_TOOLCHAIN_LABEL,
             exec_compatible_with = [
-                "@io_bazel_rules_go//go/toolchain:" + exec_goos,
-                "@io_bazel_rules_go//go/toolchain:" + exec_goarch,
+                str(Label("//go/toolchain:" + exec_goos)),
+                str(Label("//go/toolchain:" + exec_goarch)),
             ],
             target_compatible_with = constraints,
             target_settings = [

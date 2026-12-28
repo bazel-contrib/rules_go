@@ -1,10 +1,18 @@
-def _transition_sdk_impl(_, attr):
-    return {"@my_rules_go//go/toolchain:sdk_version": str(attr.sdk_version)}
+def _transition_sdk_impl(settings, attr):
+    return {
+        "@my_rules_go//go/toolchain:sdk_name": attr.sdk_name,
+        "@my_rules_go//go/toolchain:sdk_version": str(attr.sdk_version),
+        "//command_line_option:extra_toolchains": settings["//command_line_option:extra_toolchains"] + attr.extra_toolchains,
+    }
 
 _transition_sdk = transition(
     implementation = _transition_sdk_impl,
-    inputs = [],
-    outputs = ["@my_rules_go//go/toolchain:sdk_version"],
+    inputs = ["//command_line_option:extra_toolchains"],
+    outputs = [
+        "@my_rules_go//go/toolchain:sdk_name",
+        "@my_rules_go//go/toolchain:sdk_version",
+        "//command_line_option:extra_toolchains",
+    ],
 )
 
 def _sdk_transition_impl(ctx):
@@ -19,6 +27,8 @@ def _sdk_transition_impl(ctx):
 sdk_transition_test = rule(
     _sdk_transition_impl,
     attrs = {
+        "extra_toolchains": attr.string_list(),
+        "sdk_name": attr.string(),
         "sdk_version": attr.string(mandatory = True),
         "binary": attr.label(
             allow_single_file = True,

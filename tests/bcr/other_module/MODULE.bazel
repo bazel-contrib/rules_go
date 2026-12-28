@@ -4,3 +4,9 @@ bazel_dep(name = "rules_cc", version = "0.0.17")
 bazel_dep(name = "rules_go", version = "")
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+use_repo(go_sdk, "go_default_sdk")
+
+exported_go_sdk = use_extension("//:extensions.bzl", "go_sdk")
+exported_go_sdk.wrap(
+    root_file = "@go_default_sdk//:README.md",
+)

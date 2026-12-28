@@ -84,6 +84,15 @@ sdk_transition_test(
     sdk_version = "1.26.7",
 )
 
+# other_module, which exports the extension of this SDK, doesn't call rules_go @io_bazel_rules_go.
+sdk_transition_test(
+    name = "sdk_from_other_module_test",
+    binary = ":wrap_test",
+    extra_toolchains = ["@other_go_toolchains//:all"],
+    sdk_name = "other_module__wrap_0",
+    sdk_version = "1.26.7",
+)
+
 go_library(
     name = "cgonested",
     srcs = ["cgo_nestedmod.go"],
