@@ -19,33 +19,34 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 func main() {
 	log.SetFlags(0)
-	if err := bootstrap(os.Args[1], os.Args[2], os.Args[3], os.Args[4], os.Args[5:]); err != nil {
+	if err := bootstrap(os.Args[1], os.Args[2], os.Args[3], os.Args[4], os.Args[5], os.Args[6:]); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func bootstrap(goBinary, pack, covdata, builder string, builderSrcs []string) error {
+func bootstrap(goBinary, home, pack, covdata, builder string, builderSrcs []string) error {
 	// On macOS, an unresolved SDK path makes go:embed see sandbox symlinks.
 	goBinary, err := filepath.EvalSymlinks(goBinary)
 	if err != nil {
 		return err
 	}
 
-	userCache, err := os.UserCacheDir()
+	home, err = filepath.Abs(home)
 	if err != nil {
 		return err
 	}
-	cache, err := filepath.Abs(filepath.Join(userCache, "go-build"))
+	// The name of the default cache directory depends on the SDK.
+	cache, err := exec.Command(goBinary, "env", "GOCACHE").Output()
 	if err != nil {
 		return err
 	}
 	env := append(os.Environ(),
-		"GOCACHE="+cache,
-		"GOMODCACHE="+filepath.Join(cache, "mod"),
+		"GOMODCACHE="+filepath.Join(home, "mod"),
 		"GOFIPS140=", // Restore the SDK's setting.
 	)
 
@@ -63,8 +64,8 @@ func bootstrap(goBinary, pack, covdata, builder string, builderSrcs []string) er
 
 	defer func() {
 		runGo("clean", "-modcache")
-		os.RemoveAll(cache)
-		os.MkdirAll(cache, 0o777) // go run writes to it on exit.
+		os.RemoveAll(home)
+		os.MkdirAll(strings.TrimSpace(string(cache)), 0o777) // go run writes to it on exit.
 	}()
 
 	if err := build(pack, "cmd/pack"); err != nil {

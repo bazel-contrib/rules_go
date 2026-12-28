@@ -613,7 +613,7 @@ def _go_tool_binary_impl(ctx):
 
     args = ctx.actions.args()
     args.add_all(["run", "-trimpath", ctx.file._bootstrap])
-    args.add_all([sdk.go, ctx.outputs.out_pack, ctx.outputs.out_covdata, out])
+    args.add_all([sdk.go, home, ctx.outputs.out_pack, ctx.outputs.out_covdata, out])
     args.add_all(ctx.files.srcs)
 
     # This action can't support path mapping since env contains output paths.
