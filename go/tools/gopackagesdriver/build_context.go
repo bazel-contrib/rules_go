@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"go/build"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -15,14 +18,28 @@ func makeBuildContext() *build.Context {
 	return &bctx
 }
 
-func filterSourceFilesForTags(files []string) []string {
+func filterSourceFilesForTags(files []string, overlays map[string][]byte) []string {
+	bctx := *buildContext
+	if len(overlays) > 0 {
+		openFile := bctx.OpenFile
+		bctx.OpenFile = func(path string) (io.ReadCloser, error) {
+			if content, ok := overlays[path]; ok {
+				return io.NopCloser(bytes.NewReader(content)), nil
+			}
+			if openFile != nil {
+				return openFile(path)
+			}
+			return os.Open(path)
+		}
+	}
+
 	ret := make([]string, 0, len(files))
 
 	for _, f := range files {
 		dir, filename := filepath.Split(f)
 		ext := filepath.Ext(f)
 
-		match, _ := buildContext.MatchFile(dir, filename)
+		match, _ := bctx.MatchFile(dir, filename)
 		// MatchFile filters out anything without a file extension. In the
 		// case of CompiledGoFiles (in particular cgo processed files from
 		// the cache), we want them. We also want to keep cgo processed files
