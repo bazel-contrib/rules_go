@@ -29,7 +29,7 @@ def _test_cc_config_impl(ctx):
         target_system_name = "local",
         target_cpu = "local",
         target_libc = "local",
-        compiler = "gcc",
+        compiler = ctx.attr.compiler,
         abi_version = "local",
         abi_libc_version = "local",
         tool_paths = tool_paths,
@@ -40,6 +40,7 @@ def _test_cc_config_impl(ctx):
 
 test_cc_config = rule(
     implementation = _test_cc_config_impl,
+    attrs = {"compiler": attr.string(default = "gcc")},
     provides = [CcToolchainConfigInfo],
 )
 
@@ -57,6 +58,41 @@ missing_cc_toolchain_explicit_pure_off_test = analysistest.make(
         "//command_line_option:extra_toolchains": str(Label("//tests/core/starlark/cgo:fake_go_toolchain")),
     },
 )
+
+def _unsupported_compiler_cgo_test(ctx):
+    env = analysistest.begin(ctx)
+
+    asserts.expect_failure(env, "has C/C++/ObjC sources, but the C++ toolchain compiler '{}' is not supported by cgo".format(ctx.attr.compiler))
+
+    return analysistest.end(env)
+
+def _unsupported_compiler_go_only_cgo_test(ctx):
+    env = analysistest.begin(ctx)
+
+    compile_actions = [a for a in analysistest.target_actions(env) if a.mnemonic == "GoCompilePkg"]
+    asserts.equals(env, 1, len(compile_actions), "expected exactly one GoCompilePkg action")
+    asserts.equals(env, "0", compile_actions[0].env.get("CGO_ENABLED"), "expected a fallback to pure mode")
+
+    return analysistest.end(env)
+
+def _unsupported_compiler_tests(compiler):
+    toolchain = str(Label("//tests/core/starlark/cgo:{}_test_cc_toolchain".format(compiler.replace("-", "_"))))
+    attrs = {"compiler": attr.string(default = compiler)}
+    return (
+        analysistest.make(
+            _unsupported_compiler_cgo_test,
+            expect_failure = True,
+            attrs = attrs,
+            config_settings = {"//command_line_option:extra_toolchains": toolchain},
+        ),
+        analysistest.make(
+            _unsupported_compiler_go_only_cgo_test,
+            config_settings = {"//command_line_option:extra_toolchains": toolchain},
+        ),
+    )
+
+clang_cl_cgo_test, clang_cl_go_only_cgo_test = _unsupported_compiler_tests("clang-cl")
+msvc_cl_cgo_test, msvc_cl_go_only_cgo_test = _unsupported_compiler_tests("msvc-cl")
 
 def _runtime_lib_inputs_test_impl(ctx):
     env = analysistest.begin(ctx)
@@ -151,6 +187,73 @@ def cgo_test_suite():
         toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
     )
 
+    for compiler in ["clang-cl", "msvc-cl"]:
+        prefix = compiler.replace("-", "_")
+        test_cc_config(
+            name = prefix + "_test_cc_toolchain_config",
+            compiler = compiler,
+        )
+
+        cc_toolchain(
+            name = prefix + "_test_cc_toolchain_impl",
+            all_files = ":empty",
+            compiler_files = ":empty",
+            dwp_files = ":empty",
+            linker_files = ":empty",
+            objcopy_files = ":empty",
+            strip_files = ":empty",
+            supports_param_files = 0,
+            toolchain_config = ":{}_test_cc_toolchain_config".format(prefix),
+            toolchain_identifier = "runtime-libs-test-toolchain",
+        )
+
+        native.toolchain(
+            name = prefix + "_test_cc_toolchain",
+            toolchain = ":{}_test_cc_toolchain_impl".format(prefix),
+            toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+        )
+
+    go_binary(
+        name = "unsupported_compiler_cgo_binary",
+        srcs = [
+            "runtime_libs.cc",
+            "runtime_libs.go",
+        ],
+        cgo = True,
+        tags = ["manual"],
+    )
+
+    # Without C/C++/ObjC sources, a cgo = True target falls back to pure mode even if it imports
+    # "C" or sets C options, as its Go files may have pure Go counterparts.
+    go_binary(
+        name = "unsupported_compiler_go_only_cgo_binary",
+        srcs = ["runtime_libs.go"],
+        cgo = True,
+        clinkopts = ["-lm"],
+        copts = ["-DFOO"],
+        tags = ["manual"],
+    )
+
+    clang_cl_cgo_test(
+        name = "clang_cl_cgo_test",
+        target_under_test = ":unsupported_compiler_cgo_binary",
+    )
+
+    clang_cl_go_only_cgo_test(
+        name = "clang_cl_go_only_cgo_test",
+        target_under_test = ":unsupported_compiler_go_only_cgo_binary",
+    )
+
+    msvc_cl_cgo_test(
+        name = "msvc_cl_cgo_test",
+        target_under_test = ":unsupported_compiler_cgo_binary",
+    )
+
+    msvc_cl_go_only_cgo_test(
+        name = "msvc_cl_go_only_cgo_test",
+        target_under_test = ":unsupported_compiler_go_only_cgo_binary",
+    )
+
     go_binary(
         name = "cross_impure",
         srcs = ["main.go"],
@@ -237,8 +340,12 @@ def cgo_test_suite():
     native.test_suite(
         name = "cgo_tests",
         tests = [
+            ":clang_cl_cgo_test",
+            ":clang_cl_go_only_cgo_test",
             ":dynamic_runtime_lib_inputs_test",
             ":missing_cc_toolchain_explicit_pure_off_test",
+            ":msvc_cl_cgo_test",
+            ":msvc_cl_go_only_cgo_test",
             ":static_runtime_lib_inputs_test",
             ":stdlib_runtime_lib_inputs_test",
         ],
