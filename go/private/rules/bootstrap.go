@@ -35,8 +35,6 @@ func bootstrap(goBinary, pack, covdata, builder string, builderSrcs []string) er
 		return err
 	}
 
-	// The action points this at a private home, so the builds below reuse the
-	// packages that go run compiled for this program.
 	userCache, err := os.UserCacheDir()
 	if err != nil {
 		return err
@@ -48,8 +46,9 @@ func bootstrap(goBinary, pack, covdata, builder string, builderSrcs []string) er
 	env := append(os.Environ(),
 		"GOCACHE="+cache,
 		"GOMODCACHE="+filepath.Join(cache, "mod"),
-		"GOFIPS140=", // Use the SDK's default.
+		"GOFIPS140=", // Restore the SDK's setting.
 	)
+
 	runGo := func(args ...string) error {
 		cmd := exec.Command(goBinary, args...)
 		cmd.Env = env
@@ -57,23 +56,22 @@ func bootstrap(goBinary, pack, covdata, builder string, builderSrcs []string) er
 		cmd.Stderr = os.Stderr
 		return cmd.Run()
 	}
+	build := func(out string, srcs ...string) error {
+		ldflags := `-ldflags=-buildid="" ` + os.Getenv("LD_FLAGS")
+		return runGo(append([]string{"build", "-trimpath", ldflags, "-o", out}, srcs...)...)
+	}
 
-	// Cleanup is best effort. Windows can't delete this program if go run
-	// started it from a cache left behind by an interrupted action.
 	defer func() {
-		runGo("clean", "-modcache") // The module cache is read-only.
+		runGo("clean", "-modcache")
 		os.RemoveAll(cache)
-		// The parent go run still writes trim.txt when it exits.
-		os.MkdirAll(cache, 0o777)
+		os.MkdirAll(cache, 0o777) // go run writes to it on exit.
 	}()
 
-	// Clear the build ID to make the binaries reproducible.
-	build := []string{"build", "-trimpath", `-ldflags=-buildid="" ` + os.Getenv("LD_FLAGS"), "-o"}
-	if err := runGo(append(build, pack, "cmd/pack")...); err != nil {
+	if err := build(pack, "cmd/pack"); err != nil {
 		return err
 	}
-	if err := runGo(append(build, covdata, "cmd/covdata")...); err != nil {
+	if err := build(covdata, "cmd/covdata"); err != nil {
 		return err
 	}
-	return runGo(append(append(build, builder), builderSrcs...)...)
+	return build(builder, builderSrcs...)
 }

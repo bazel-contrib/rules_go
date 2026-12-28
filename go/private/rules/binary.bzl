@@ -583,26 +583,12 @@ def _go_tool_binary_impl(ctx):
 
     out = ctx.actions.declare_file(name)
 
-    # Bazel doesn't reserve this directory, so keep it outside the bin
-    # directory, where it can't collide with an output of another action.
+    # Go rejects a relative GOCACHE, but accepts a default cache in a relative home.
     home = out.root.path + "-tmp" + out.path.removeprefix(out.root.path)
 
-    # Go falls back to GOROOT/go.env for variables that GOENV doesn't set. Empty
-    # values keep the SDK from pointing the action at a cache outside of it.
+    # GOENV=off wouldn't override the SDK's go.env.
     goenv = ctx.actions.declare_file(name + ".goenv")
     ctx.actions.write(goenv, "GOCACHE=\nGOCACHEPROG=\n")
-
-    args = ctx.actions.args()
-    args.add("run")
-
-    # Match the helper's go build flags to share the standard library packages.
-    args.add("-trimpath")
-    args.add(ctx.file._bootstrap)
-    args.add(sdk.go)
-    args.add(ctx.outputs.out_pack)
-    args.add(ctx.outputs.out_covdata)
-    args.add(out)
-    args.add_all(ctx.files.srcs)
 
     env = {
         "GOMAXPROCS": str(_GO_TOOL_BINARY_PROCS),
@@ -610,34 +596,27 @@ def _go_tool_binary_impl(ctx):
         "GO111MODULE": "off",
         "GOENV": goenv.path,
         "GOEXPERIMENT": sdk.experiments,
-        # FIPS snapshots need an absolute GOMODCACHE, which only the helper
-        # can provide. It restores the SDK's setting.
-        "GOFIPS140": "off",
-        # go run executes the helper here. The system temp directory may
-        # be read-only or mounted noexec.
-        "GOTMPDIR": out.dirname,
         "LD_FLAGS": ctx.attr.ldflags,
-        # Remote workers may set these. An unset cache is derived from home.
         "GOCACHE": "",
         "GOCACHEPROG": "",
         "XDG_CACHE_HOME": "",
+        "GOFIPS140": "off",
+        "GOTMPDIR": out.dirname,
     }
-
-    # Go rejects a relative GOCACHE and we don't know the absolute path of the
-    # execroot, but Go accepts a cache directory derived from a relative home.
     if sdk.goos == "windows":
         env["LocalAppData"] = home
     else:
         env["HOME"] = home
 
-        # Go reads the telemetry mode from a file and overwrites GOTELEMETRY.
-        # With a relative HOME, tools running in SDK source directories miss
-        # that file and write local counters there. Point the telemetry
-        # directory at /dev/null so no tool can create counter files.
+        # GOTELEMETRY=off is ignored and would leave files in the SDK.
         env["TEST_TELEMETRY_DIR"] = "/dev/null"
 
-    # Keep path mapping off for this action. Bazel doesn't map environment
-    # variables, so GOTMPDIR and the output arguments would disagree.
+    args = ctx.actions.args()
+    args.add_all(["run", "-trimpath", ctx.file._bootstrap])
+    args.add_all([sdk.go, ctx.outputs.out_pack, ctx.outputs.out_covdata, out])
+    args.add_all(ctx.files.srcs)
+
+    # This action can't support path mapping since env contains output paths.
     ctx.actions.run(
         executable = sdk.go,
         arguments = [args],
