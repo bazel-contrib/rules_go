@@ -450,11 +450,12 @@ func TestBootstrapIgnoresSDKCacheAndTempDir(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			patch := []byte(`--- a/go.env
 +++ b/go.env
-@@ -10,3 +10,5 @@
+@@ -10,3 +10,6 @@
  # Automatically download newer toolchains as directed by go.mod files.
  # See https://go.dev/doc/toolchain for details.
  GOTOOLCHAIN=auto
 +GOCACHE=` + test.goCache + `
++GOFLAGS=-json
 +GOTMPDIR=does-not-exist
 `)
 			if err := os.WriteFile("bootstrap.patch", patch, 0666); err != nil {

@@ -41,7 +41,7 @@ func bootstrap(goBinary, home, pack, covdata, builder string, builderSrcs []stri
 		return err
 	}
 	// The name of the default cache directory depends on the SDK.
-	out, err := exec.Command(goBinary, "env", "GOCACHE").Output()
+	out, err := exec.Command(goBinary, "env", "-json=false", "GOCACHE").Output()
 	if err != nil {
 		return err
 	}
