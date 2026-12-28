@@ -117,6 +117,19 @@ bzl_library(
 )
 
 bzl_library(
+    name = "extensions",
+    srcs = [
+        "extensions.bzl",
+        "go_mod.bzl",
+    ],
+    visibility = ["//go:__subpackages__"],
+    deps = [
+        ":nogo",
+        ":sdk",
+    ],
+)
+
+bzl_library(
     name = "sdk",
     srcs = ["sdk.bzl"],
     visibility = ["//go:__subpackages__"],
