@@ -41,10 +41,11 @@ func bootstrap(goBinary, home, pack, covdata, builder string, builderSrcs []stri
 		return err
 	}
 	// The name of the default cache directory depends on the SDK.
-	cache, err := exec.Command(goBinary, "env", "GOCACHE").Output()
+	out, err := exec.Command(goBinary, "env", "GOCACHE").Output()
 	if err != nil {
 		return err
 	}
+	cache := strings.TrimSpace(string(out))
 	env := append(os.Environ(),
 		"GOMODCACHE="+filepath.Join(home, "mod"),
 		"GOFIPS140=", // Restore the SDK's setting.
@@ -65,7 +66,7 @@ func bootstrap(goBinary, home, pack, covdata, builder string, builderSrcs []stri
 	defer func() {
 		runGo("clean", "-modcache")
 		os.RemoveAll(home)
-		os.MkdirAll(strings.TrimSpace(string(cache)), 0o777) // go run writes to it on exit.
+		os.MkdirAll(cache, 0o777) // go run writes to it on exit.
 	}()
 
 	if err := build(pack, "cmd/pack"); err != nil {
