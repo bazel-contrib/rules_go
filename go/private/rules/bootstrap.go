@@ -15,10 +15,12 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -31,21 +33,23 @@ func main() {
 
 func bootstrap(goBinary, home, pack, covdata, builder string, builderSrcs []string) error {
 	// On macOS, an unresolved SDK path makes go:embed see sandbox symlinks.
-	goBinary, err := filepath.EvalSymlinks(goBinary)
-	if err != nil {
-		return err
+	// Elsewhere, keep the symlink since the SDK may depend on its name.
+	if runtime.GOOS == "darwin" {
+		resolved, err := filepath.EvalSymlinks(goBinary)
+		if err != nil {
+			return err
+		}
+		goBinary = resolved
 	}
 
-	home, err = filepath.Abs(home)
+	home, err := filepath.Abs(home)
 	if err != nil {
 		return err
 	}
-	// The name of the default cache directory depends on the SDK.
-	out, err := exec.Command(goBinary, "env", "-json=false", "GOCACHE").Output()
+	cache, err := goCache(goBinary, home)
 	if err != nil {
 		return err
 	}
-	cache := strings.TrimSpace(string(out))
 	env := append(os.Environ(),
 		"GOMODCACHE="+filepath.Join(home, "mod"),
 		"GOFIPS140=", // Restore the SDK's setting.
@@ -56,7 +60,10 @@ func bootstrap(goBinary, home, pack, covdata, builder string, builderSrcs []stri
 		cmd.Env = env
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
-		return cmd.Run()
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("go %s: %w", args[0], err)
+		}
+		return nil
 	}
 	build := func(out string, srcs ...string) error {
 		ldflags := `-ldflags=-buildid="" ` + os.Getenv("LD_FLAGS")
@@ -64,9 +71,9 @@ func bootstrap(goBinary, home, pack, covdata, builder string, builderSrcs []stri
 	}
 
 	defer func() {
-		runGo("clean", "-modcache")
-		os.RemoveAll(home)
-		os.MkdirAll(cache, 0o777) // go run writes to it on exit.
+		logError(runGo("clean", "-modcache"))
+		logError(os.RemoveAll(home))
+		logError(os.MkdirAll(cache, 0o777)) // go run writes to it on exit.
 	}()
 
 	if err := build(pack, "cmd/pack"); err != nil {
@@ -76,4 +83,30 @@ func bootstrap(goBinary, home, pack, covdata, builder string, builderSrcs []stri
 		return err
 	}
 	return build(builder, builderSrcs...)
+}
+
+// goCache returns the SDK's default cache directory, which must be in home.
+func goCache(goBinary, home string) (string, error) {
+	cmd := exec.Command(goBinary, "env", "GOCACHE")
+	// The SDK's GOFLAGS can change the output of go env.
+	cmd.Env = append(os.Environ(), "GOFLAGS=-json=false")
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("go env GOCACHE: %w", err)
+	}
+	cache, err := filepath.Abs(strings.TrimSpace(string(out)))
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(cache, home+string(filepath.Separator)) {
+		return "", fmt.Errorf("go env GOCACHE: %s is not in %s", cache, home)
+	}
+	return cache, nil
+}
+
+func logError(err error) {
+	if err != nil {
+		log.Printf("bootstrap cleanup: %v", err)
+	}
 }
