@@ -72,6 +72,10 @@ type Cases struct {
 	Covered     string
 	CoverFormat string
 	Pkgname     string
+
+	// Empty is set if there are test files, but no test, benchmark, fuzz target
+	// or example.
+	Empty bool
 }
 
 const testMainTpl = `
@@ -184,6 +188,10 @@ func main() {
 		}
 		os.Exit(exitCode)
 	}
+
+	{{if .Empty}}
+	log.Fatal("no tests, benchmarks, fuzz targets or examples in this go_test")
+	{{end}}
 
 	{{if ne .CoverMode ""}}
 		testdeps.CoverMode = "{{ .CoverMode }}"
@@ -308,6 +316,18 @@ func genTestMain(args []string) error {
 	}
 	goSrcs := filteredSrcs.goSrcs
 
+	testFiles, includedTestFiles := 0, 0
+	for _, name := range sourceList {
+		if strings.HasSuffix(name, "_test.go") {
+			testFiles++
+		}
+	}
+	for _, src := range goSrcs {
+		if strings.HasSuffix(src.filename, "_test.go") {
+			includedTestFiles++
+		}
+	}
+
 	outFile := os.Stdout
 	if *out != "" {
 		var err error
@@ -326,6 +346,7 @@ func genTestMain(args []string) error {
 
 	testFileSet := token.NewFileSet()
 	pkgs := map[string]bool{}
+	hasCompiledExample := false
 	for _, f := range goSrcs {
 		parse, err := parser.ParseFile(testFileSet, f.filename, nil, parser.ParseComments)
 		if err != nil {
@@ -335,8 +356,11 @@ func genTestMain(args []string) error {
 		if strings.HasSuffix(parse.Name.String(), "_test") {
 			pkg += "_test"
 		}
+		isTestFile := strings.HasSuffix(f.filename, "_test.go")
 		for _, e := range doc.Examples(parse) {
 			if e.Output == "" && !e.EmptyOutput {
+				// Like 'go test', only compile an example without output.
+				hasCompiledExample = hasCompiledExample || isTestFile
 				continue
 			}
 			cases.Examples = append(cases.Examples, Example{
@@ -369,20 +393,31 @@ func genTestMain(args []string) error {
 			}
 
 			// 3. The only parameter should have a type identified as
-			//    *<something>.T
+			//    *T or *<something>.T
 			starExpr, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
 			if !ok {
 				continue
 			}
-			selExpr, ok := starExpr.X.(*ast.SelectorExpr)
-			if !ok {
+			var typeName string
+			switch x := starExpr.X.(type) {
+			case *ast.SelectorExpr:
+				typeName = x.Sel.Name
+			case *ast.Ident:
+				// T can be any type in other files, which 'go test' ignores,
+				// and in a helper such as Testequal(a, b *T).
+				if !isTestFile || len(fn.Type.Params.List[0].Names) > 1 {
+					continue
+				}
+				typeName = x.Name
+			default:
 				continue
 			}
 
 			// We do not descriminate on the referenced type of the
 			// parameter being *testing.T. Instead we assert that it
-			// should be *<something>.T. This is because the import
-			// could have been aliased as a different identifier.
+			// should be *T or *<something>.T, like 'go test'. This is
+			// because the import could have been aliased as a different
+			// identifier or be a dot import, and T could be an alias.
 
 			// `go test` decides whether a func named TestMain is the package
 			// entry point from its signature, not from its name: only
@@ -391,7 +426,7 @@ func genTestMain(args []string) error {
 			// happens to be named TestMain, so it falls through to the Test*
 			// case below. See $GOROOT/src/cmd/go/internal/load/test.go, the
 			// TestMain case of testFuncs.load.
-			if fn.Name.Name == "TestMain" && selExpr.Sel.Name == "M" {
+			if fn.Name.Name == "TestMain" && typeName == "M" {
 				// TestMain is not, itself, a test
 				pkgs[pkg] = true
 				cases.TestMain = fmt.Sprintf("%s.%s", pkg, fn.Name.Name)
@@ -399,7 +434,7 @@ func genTestMain(args []string) error {
 			}
 
 			if strings.HasPrefix(fn.Name.Name, "Test") {
-				if selExpr.Sel.Name != "T" {
+				if typeName != "T" {
 					continue
 				}
 				pkgs[pkg] = true
@@ -409,7 +444,7 @@ func genTestMain(args []string) error {
 				})
 			}
 			if strings.HasPrefix(fn.Name.Name, "Benchmark") {
-				if selExpr.Sel.Name != "B" {
+				if typeName != "B" {
 					continue
 				}
 				pkgs[pkg] = true
@@ -419,7 +454,7 @@ func genTestMain(args []string) error {
 				})
 			}
 			if strings.HasPrefix(fn.Name.Name, "Fuzz") {
-				if selExpr.Sel.Name != "F" {
+				if typeName != "F" {
 					continue
 				}
 				pkgs[pkg] = true
@@ -430,6 +465,11 @@ func genTestMain(args []string) error {
 			}
 		}
 	}
+
+	// A TestMain may do its own checks, and missing test files may be for another
+	// platform.
+	cases.Empty = testFiles > 0 && includedTestFiles == testFiles && cases.TestMain == "" &&
+		!hasCompiledExample && len(cases.Tests)+len(cases.Benchmarks)+len(cases.FuzzTargets)+len(cases.Examples) == 0
 
 	for name := range importMap {
 		// Set the names for all unused imports to "_"

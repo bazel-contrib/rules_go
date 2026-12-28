@@ -117,6 +117,7 @@ POPULAR_REPOS = [
             "go/analysis/passes/deepequalerrors:deepequalerrors_test", # requires go list
             "go/analysis/passes/defers:defers_test", # Needs GOROOT
             "go/analysis/passes/directive:directive_test", # Needs GOROOT
+            "go/analysis/passes/directive/testdata/src/a:a_test", # Not a real test
             "go/analysis/passes/errorsas:errorsas_test", # requires go list and testdata
             "go/analysis/passes/fieldalignment:fieldalignment_test", # Needs GOROOT
             "go/analysis/passes/findcall:findcall_test", # requires build cache
@@ -127,6 +128,7 @@ POPULAR_REPOS = [
             "go/analysis/passes/inline:inline_test", # Needs testdata directory
             "go/analysis/passes/loopclosure:loopclosure_test", # Needs testdata directory
             "go/analysis/passes/lostcancel:lostcancel_test", # Needs testdata directory
+            "go/analysis/passes/modernize/testdata/src/stringsbuilder:stringsbuilder_test", # Not a real test
             "go/analysis/passes/modernize/testdata/src/testingcontext:testingcontext_test", # Not a real test
             "go/analysis/passes/nilfunc:nilfunc_test", # Needs testdata directory
             "go/analysis/passes/nilness:nilness_test", # Needs testdata directory
@@ -187,6 +189,7 @@ POPULAR_REPOS = [
             "internal/mcp:mcp_test", # Reads resources via os.Root, which refuses to follow runfiles symlinks
             "internal/mcp/jsonschema:jsonschema_test", # Needs testdata directory
             "internal/packagestest:packagestest_test", # Needs go tool
+            "internal/packagestest/testdata:testdata_test", # Not a real test
             "internal/packagestest/testdata/groups/two/primarymod/expect:expect_test",
             "internal/pprof:pprof_test", # Needs testdata directory
             "internal/refactor/inline:inline_test", # Needs GOROOT

@@ -50,6 +50,14 @@ only_testmain_test
 Test that an `go_test`_ that contains a ``TestMain`` function but no tests
 still builds and passes.
 
+empty_test
+----------
+Checks that a `go_test`_ without anything to run fails, and that an empty shard,
+a filter without a match, a target with only benchmarks, one with only an
+example without output, targets that dot-import ``testing`` or alias
+``testing.T``, one whose library has its own types ``T`` and ``M`` and targets
+whose test files are for another platform pass.
+
 external_importmap_test
 ----------------------
 

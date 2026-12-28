@@ -252,6 +252,11 @@ go_test(
 )
 
 go_bazel_test(
+    name = "empty_test",
+    srcs = ["empty_test.go"],
+)
+
+go_bazel_test(
     name = "testmain_without_exit_test",
     srcs = ["testmain_without_exit_test.go"],
 )
