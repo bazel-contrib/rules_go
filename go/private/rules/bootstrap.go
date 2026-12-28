@@ -15,18 +15,18 @@
 package main
 
 import (
-	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 )
 
 func main() {
 	log.SetFlags(0)
-	if err := bootstrap(os.Args[1], os.Args[2], os.Args[3], os.Args[4], os.Args[5], os.Args[6:]); err != nil {
+	err := bootstrap(os.Args[1], os.Args[2], os.Args[3], os.Args[4], os.Args[5], os.Args[6:])
+	if err != nil {
 		log.Fatal(err)
 	}
 }
@@ -46,24 +46,15 @@ func bootstrap(goBinary, home, pack, covdata, builder string, builderSrcs []stri
 	if err != nil {
 		return err
 	}
-	cache, err := goCache(goBinary, home)
-	if err != nil {
-		return err
-	}
-	env := append(os.Environ(),
-		"GOMODCACHE="+filepath.Join(home, "mod"),
-		"GOFIPS140=", // Restore the SDK's setting.
-	)
-
 	runGo := func(args ...string) error {
 		cmd := exec.Command(goBinary, args...)
-		cmd.Env = env
+		cmd.Env = append(os.Environ(),
+			"GOMODCACHE="+filepath.Join(home, "mod"),
+			"GOFIPS140=", // Restore the SDK's setting.
+		)
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("go %s: %w", args[0], err)
-		}
-		return nil
+		return cmd.Run()
 	}
 	build := func(out string, srcs ...string) error {
 		ldflags := `-ldflags=-buildid="" ` + os.Getenv("LD_FLAGS")
@@ -71,9 +62,8 @@ func bootstrap(goBinary, home, pack, covdata, builder string, builderSrcs []stri
 	}
 
 	defer func() {
-		logError(runGo("clean", "-modcache"))
-		logError(os.RemoveAll(home))
-		logError(os.MkdirAll(cache, 0o777)) // go run writes to it on exit.
+		runGo("clean", "-modcache")
+		removeFiles(home)
 	}()
 
 	if err := build(pack, "cmd/pack"); err != nil {
@@ -85,28 +75,15 @@ func bootstrap(goBinary, home, pack, covdata, builder string, builderSrcs []stri
 	return build(builder, builderSrcs...)
 }
 
-// goCache returns the SDK's default cache directory, which must be in home.
-func goCache(goBinary, home string) (string, error) {
-	cmd := exec.Command(goBinary, "env", "GOCACHE")
-	// The SDK's GOFLAGS can change the output of go env.
-	cmd.Env = append(os.Environ(), "GOFLAGS=-json=false")
-	cmd.Stderr = os.Stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("go env GOCACHE: %w", err)
-	}
-	cache, err := filepath.Abs(strings.TrimSpace(string(out)))
-	if err != nil {
-		return "", err
-	}
-	if !strings.HasPrefix(cache, home+string(filepath.Separator)) {
-		return "", fmt.Errorf("go env GOCACHE: %s is not in %s", cache, home)
-	}
-	return cache, nil
-}
-
-func logError(err error) {
-	if err != nil {
-		log.Printf("bootstrap cleanup: %v", err)
-	}
+// removeFiles keeps directories since go run still needs its cache directory.
+func removeFiles(dir string) {
+	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			err = os.Remove(path)
+		}
+		if err != nil {
+			log.Printf("bootstrap cleanup: %v", err)
+		}
+		return nil
+	})
 }
