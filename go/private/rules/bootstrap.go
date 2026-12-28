@@ -35,9 +35,8 @@ func bootstrap(goBinary, pack, covdata, builder string, builderSrcs []string) er
 		return err
 	}
 
-	// This is the default GOCACHE, so the builds below reuse the packages that
-	// go run compiled for this program. Naming it explicitly keeps them, and the
-	// cleanup, away from a cache configured by the SDK or the environment.
+	// The action points this at a private home, so the builds below reuse the
+	// packages that go run compiled for this program.
 	userCache, err := os.UserCacheDir()
 	if err != nil {
 		return err

@@ -424,36 +424,43 @@ func withModuleSDK(t *testing.T, sdkTags string) {
 	})
 }
 
-// The bootstrap must not clean a build cache that it doesn't own or depend on
-// a temporary directory set in the SDK's go.env.
-func TestBootstrapPreservesSDKCache(t *testing.T) {
-	cache := t.TempDir()
-	entry := filepath.Join(cache, "ab", "entry")
+// The bootstrap must be isolated from the build cache and the temporary
+// directory that the SDK's go.env sets.
+func TestBootstrapIgnoresSDKCacheAndTempDir(t *testing.T) {
+	sharedCache := t.TempDir()
+	entry := filepath.Join(sharedCache, "ab", "entry")
 	if err := os.Mkdir(filepath.Dir(entry), 0777); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(entry, nil, 0666); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll("bootstrap.patch"); err != nil {
+			t.Errorf("error removing bootstrap.patch: %v", err)
+		}
+	})
 
-	patch := []byte(`--- a/go.env
+	for _, test := range []struct {
+		desc, goCache string
+	}{
+		{desc: "disabled", goCache: "off"},
+		{desc: "shared", goCache: sharedCache},
+	} {
+		t.Run(test.desc, func(t *testing.T) {
+			patch := []byte(`--- a/go.env
 +++ b/go.env
 @@ -10,3 +10,5 @@
  # Automatically download newer toolchains as directed by go.mod files.
  # See https://go.dev/doc/toolchain for details.
  GOTOOLCHAIN=auto
-+GOCACHE=` + cache + `
++GOCACHE=` + test.goCache + `
 +GOTMPDIR=does-not-exist
 `)
-	if err := os.WriteFile("bootstrap.patch", patch, 0666); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Remove("bootstrap.patch"); err != nil {
-			t.Errorf("error removing bootstrap.patch: %v", err)
-		}
-	})
-	withModuleSDK(t, `go_sdk.download(
+			if err := os.WriteFile("bootstrap.patch", patch, 0666); err != nil {
+				t.Fatal(err)
+			}
+			withModuleSDK(t, `go_sdk.download(
     name = "go_sdk",
     version = "1.24.0",
     patch_strip = 1,
@@ -462,12 +469,22 @@ func TestBootstrapPreservesSDKCache(t *testing.T) {
 use_repo(go_sdk, "go_sdk")
 `)
 
-	// A sandbox would hide the shared cache from the action.
-	if err := bazel_testing.RunBazel("build", "--spawn_strategy=local", "@go_sdk//:builder"); err != nil {
+			// A sandbox would hide accesses to the shared cache.
+			if err := bazel_testing.RunBazel("build", "--spawn_strategy=local", "@go_sdk//:builder"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
+	if _, err := os.Stat(entry); err != nil {
+		t.Errorf("bootstrap cleaned the shared cache: %v", err)
+	}
+	entries, err := os.ReadDir(sharedCache)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(entry); err != nil {
-		t.Errorf("bootstrap cleaned the SDK's build cache: %v", err)
+	if len(entries) != 1 {
+		t.Errorf("bootstrap wrote to the shared cache: %v", entries)
 	}
 }
 

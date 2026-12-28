@@ -587,6 +587,11 @@ def _go_tool_binary_impl(ctx):
     # directory, where it can't collide with an output of another action.
     home = out.root.path + "-tmp" + out.path.removeprefix(out.root.path)
 
+    # Go falls back to GOROOT/go.env for variables that GOENV doesn't set. Empty
+    # values keep the SDK from pointing the action at a cache outside of it.
+    goenv = ctx.actions.declare_file(name + ".goenv")
+    ctx.actions.write(goenv, "GOCACHE=\nGOCACHEPROG=\n")
+
     args = ctx.actions.args()
     args.add("run")
 
@@ -603,7 +608,7 @@ def _go_tool_binary_impl(ctx):
         "GOMAXPROCS": str(_GO_TOOL_BINARY_PROCS),
         "GOTOOLCHAIN": "local",
         "GO111MODULE": "off",
-        "GOENV": "off",
+        "GOENV": goenv.path,
         "GOEXPERIMENT": sdk.experiments,
         # FIPS snapshots need an absolute GOMODCACHE, which only the helper
         # can provide. It restores the SDK's setting.
@@ -612,7 +617,9 @@ def _go_tool_binary_impl(ctx):
         # be read-only or mounted noexec.
         "GOTMPDIR": out.dirname,
         "LD_FLAGS": ctx.attr.ldflags,
-        # The helper looks up its cache directory, which must be in home.
+        # Remote workers may set these. An unset cache is derived from home.
+        "GOCACHE": "",
+        "GOCACHEPROG": "",
         "XDG_CACHE_HOME": "",
     }
 
@@ -636,7 +643,7 @@ def _go_tool_binary_impl(ctx):
         arguments = [args],
         env = env,
         inputs = depset(
-            [ctx.file._bootstrap] + ctx.files.srcs,
+            [ctx.file._bootstrap, goenv] + ctx.files.srcs,
             transitive = [sdk.headers, sdk.srcs, sdk.libs, sdk.tools],
         ),
         toolchain = None,
