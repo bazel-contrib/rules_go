@@ -6,16 +6,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 )
 
-// Act as the cc wrapper when started through the path made by absCCLinker, as
-// the builder does. This doesn't require a C toolchain.
+// Act as the cc wrapper when started as the linker set by absCCLinker, as the
+// builder does. This doesn't require a C toolchain.
 func TestMain(m *testing.M) {
-	if verbFromName(os.Args[0]) == "cc" {
-		fmt.Print(os.Getenv("GO_CC"))
+	if takeVerbFromEnv() == "cc" {
+		fmt.Printf("%s,%q", os.Getenv("GO_CC"), os.Getenv(builderVerbEnv))
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -23,57 +22,62 @@ func TestMain(m *testing.M) {
 
 func TestAbsCCLinker(t *testing.T) {
 	// Restore the variables set by absCCLinker after the test.
-	t.Setenv("GO_CC", "")
-	t.Setenv("GO_CC_ROOT", "")
+	for _, name := range []string{"GO_CC", "GO_CC_ROOT", builderVerbEnv} {
+		t.Setenv(name, "")
+	}
 
 	args := []string{"-extld", "some-cc", "-extldflags", "-static"}
-	cleanup, err := absCCLinker(args)
-	if err != nil {
+	if err := absCCLinker(args); err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
 
-	extld := args[1]
+	extld := strings.Trim(args[1], `'"`)
 	if !filepath.IsAbs(extld) {
 		t.Errorf("-extld %q is not absolute", extld)
 	}
-	out, err := exec.Command(extld).CombinedOutput()
+	// Run no tests if the child doesn't act as the wrapper, or it would start
+	// itself again.
+	cmd := exec.Command(extld, "-test.run=^$")
+	// The working directory can be too long to start a process in on Windows.
+	cmd.Dir = filepath.Dir(extld)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("running %q: %v\n%s", extld, err, out)
 	}
-	if got := string(out); got != "some-cc" {
-		t.Errorf("%q ran as a wrapper for %q; want some-cc", extld, got)
-	}
-
-	if runtime.GOOS == "windows" {
-		info, err := os.Lstat(extld)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !info.Mode().IsRegular() {
-			t.Errorf("%q has mode %v; want a regular file, since symlinks need a privilege on Windows", extld, info.Mode())
-		}
+	if got, want := string(out), `some-cc,""`; got != want {
+		t.Errorf("%q printed %q; want %q", extld, got, want)
 	}
 }
 
-func TestVerbFromName(t *testing.T) {
-	testCases := []struct {
-		name string
-		verb string
-	}{
-		{"/a/b/c/d/builder", ""},
-		{"builder", ""},
-		{"/a/b/c/d/builder-cc", "cc"},
-		{"builder-ld", "ld"},
-		{"c:\\builder\\builder.exe", ""},
-		{"c:\\builder with spaces\\builder-cc.exe", "cc"},
+func TestAbsCCLinkerWithoutExtld(t *testing.T) {
+	t.Setenv(builderVerbEnv, "")
+	args := []string{"-extldflags", "-static"}
+	if err := absCCLinker(args); err != nil {
+		t.Fatal(err)
 	}
+	if verb := os.Getenv(builderVerbEnv); verb != "" {
+		t.Errorf("%s is %q; want it unset", builderVerbEnv, verb)
+	}
+}
 
-	for _, tc := range testCases {
-		result := verbFromName(tc.name)
-		if result != tc.verb {
-			t.Fatalf("retrieved invalid verb %q from name %q", result, tc.name)
+func TestQuoteToolPath(t *testing.T) {
+	for _, tc := range []struct {
+		path, want string
+	}{
+		{"/a/b/builder", "/a/b/builder"},
+		{`C:\a\builder.exe`, `C:\a\builder.exe`},
+		{`C:\a b\builder.exe`, `'C:\a b\builder.exe'`},
+		{"/a'b/builder", `"/a'b/builder"`},
+	} {
+		got, err := quoteToolPath(tc.path)
+		if err != nil {
+			t.Errorf("%s: %v", tc.path, err)
+		} else if got != tc.want {
+			t.Errorf("%s: got %s, want %s", tc.path, got, tc.want)
 		}
+	}
+	if got, err := quoteToolPath(`/a'b"c/builder`); err == nil {
+		t.Errorf("got %s for a path with both kinds of quotes, want an error", got)
 	}
 }
 

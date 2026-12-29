@@ -33,7 +33,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	verb := verbFromName(os.Args[0])
+	verb := takeVerbFromEnv()
 	if verb == "" && len(args) == 0 {
 		log.Fatalf("usage: %s verb options...", os.Args[0])
 	}
