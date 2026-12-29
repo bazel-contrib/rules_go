@@ -72,7 +72,8 @@ go_test(
 go_test(
     name = "profile_error_test",
     srcs = ["profile_error_test.go"],
-    args = ["-test.cpuprofile=/does/not/exist/cpu"],
+    # A directory, so that it can't be created.
+    args = ["-test.cpuprofile=."],
 )
 
 -- os_exit_test.go --
