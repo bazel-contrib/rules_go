@@ -205,17 +205,55 @@ func verbFromName(arg0 string) string {
 	return matches[0][1]
 }
 
+// lastExtld returns the index of the argument that names the external linker
+// that go tool link uses, or -1, and what comes before the name in it. The last
+// -extld wins, such as one in gc_linkopts after the one of the C toolchain.
+func lastExtld(args []string) (index int, prefix string) {
+	index = -1
+	for i := 0; i < len(args); i++ {
+		name, _, hasValue := strings.Cut(args[i], "=")
+		if name != "-extld" && name != "--extld" {
+			continue
+		}
+		if hasValue {
+			index, prefix = i, name+"="
+		} else if i+1 < len(args) {
+			i++
+			index, prefix = i, ""
+		}
+	}
+	return index, prefix
+}
+
+// splitCompiler splits the value of -extld into the compiler and the arguments
+// that follow it, as go tool link does, see cmd/internal/quoted. The path from
+// the C toolchain isn't quoted, so a value that names a file is the compiler.
+func splitCompiler(value string) (compiler, rest string) {
+	if info, err := os.Stat(value); err == nil && !info.IsDir() {
+		return value, ""
+	}
+	const space = " \t\r\n"
+	value = strings.TrimLeft(value, space)
+	if value != "" && (value[0] == '\'' || value[0] == '"') {
+		if end := strings.IndexByte(value[1:], value[0]); end >= 0 {
+			return value[1 : end+1], value[end+2:]
+		}
+	}
+	if end := strings.IndexAny(value, space); end >= 0 {
+		return value[:end], value[end:]
+	}
+	return value, ""
+}
+
 // absCCLinker sets the target of the `-extld` to a name which `verbFromName`
 // can extract correctly, allowing go tool link to be able to use the `builder cc` wrapper
 func absCCLinker(argList []string) (func(), error) {
-	extldIndex := -1
-	for i, arg := range argList {
-		if arg == "-extld" && i+1 < len(argList) {
-			extldIndex = i + 1
-			break
-		}
+	extldIndex, prefix := lastExtld(argList)
+	var compiler, rest string
+	if extldIndex >= 0 {
+		compiler, rest = splitCompiler(argList[extldIndex][len(prefix):])
 	}
-	if extldIndex < 0 {
+	if compiler == "" {
 		// if we don't find extld just return
 		// a noop cleanup function
 		return func() {}, nil
@@ -226,7 +264,7 @@ func absCCLinker(argList []string) (func(), error) {
 		return nil, err
 	}
 
-	err = os.Setenv("GO_CC", argList[extldIndex])
+	err = os.Setenv("GO_CC", compiler)
 	if err != nil {
 		cleanup()
 		return nil, err
@@ -238,7 +276,7 @@ func absCCLinker(argList []string) (func(), error) {
 		return nil, err
 	}
 
-	argList[extldIndex] = buildercc
+	argList[extldIndex] = prefix + buildercc + rest
 
 	return cleanup, nil
 }

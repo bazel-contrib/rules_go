@@ -40,6 +40,17 @@ go_binary(
     pure = "off",
 )
 
+go_binary(
+    name = "own_extld",
+    srcs = ["main.go"],
+    # Replaces the linker of the C toolchain.
+    gc_linkopts = [
+        "-linkmode=external",
+        "-extld=cc",
+    ],
+    pure = "off",
+)
+
 -- main.go --
 package main
 
@@ -63,9 +74,9 @@ func info(t *testing.T, suffix, key string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// build builds the binary with linker flags that name its output directory and
-// returns the binary, that directory and the archives of the standard library.
-func build(t *testing.T, suffix string) ([]byte, string, map[string][]byte) {
+// build builds the binaries with linker flags that name their output directory
+// and returns them, that directory and the archives of the standard library.
+func build(t *testing.T, suffix string) (map[string][]byte, string, map[string][]byte) {
 	binDir := info(t, suffix, "bazel-bin")
 	rel, err := filepath.Rel(info(t, suffix, "execution_root"), binDir)
 	if err != nil {
@@ -83,13 +94,16 @@ func build(t *testing.T, suffix string) ([]byte, string, map[string][]byte) {
 		// The go command doesn't allow the second flag if it checks the two.
 		args = append(args, "--linkopt=-Wl,--build-id", "--linkopt=-Wl,--build-id=sha1")
 	}
-	if err := bazel_testing.RunBazel(append(args, "//:bin")...); err != nil {
+	if err := bazel_testing.RunBazel(append(args, "//:bin", "//:own_extld")...); err != nil {
 		t.Fatal(err)
 	}
 
-	binary, err := os.ReadFile(filepath.Join(binDir, "bin_", "bin"))
-	if err != nil {
-		t.Fatal(err)
+	binaries := map[string][]byte{}
+	for _, name := range []string{"bin", "own_extld"} {
+		binaries[name], err = os.ReadFile(filepath.Join(binDir, name+"_", name))
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	pkgDirs, err := filepath.Glob(filepath.Join(binDir, "external", "*", "stdlib_", "pkg"))
 	if err != nil || len(pkgDirs) != 1 {
@@ -108,11 +122,11 @@ func build(t *testing.T, suffix string) ([]byte, string, map[string][]byte) {
 	if len(archives) == 0 {
 		t.Fatalf("no archives in %s", pkgDirs[0])
 	}
-	return binary, rel, archives
+	return binaries, rel, archives
 }
 
 func TestOutputDirLdflags(t *testing.T) {
-	binary, dir, archives := build(t, "a")
+	binaries, dir, archives := build(t, "a")
 	_, _, otherArchives := build(t, "b")
 
 	if len(archives) != len(otherArchives) {
@@ -131,17 +145,19 @@ func TestOutputDirLdflags(t *testing.T) {
 		t.Error("no archive records the linker flag")
 	}
 
-	if bytes.Contains(binary, []byte(placeholder)) {
-		t.Error("the binary was linked with a placeholder")
-	}
-	if !bytes.Contains(binary, []byte(dir+"/output_marker")) {
-		t.Errorf("the binary lacks the rpath in %s", dir)
+	for name, binary := range binaries {
+		if bytes.Contains(binary, []byte(placeholder)) {
+			t.Errorf("%s was linked with a placeholder", name)
+		}
+		if !bytes.Contains(binary, []byte(dir+"/output_marker")) {
+			t.Errorf("%s lacks the rpath in %s", name, dir)
+		}
 	}
 
 	if runtime.GOOS != "linux" {
 		return
 	}
-	file, err := elf.NewFile(bytes.NewReader(binary))
+	file, err := elf.NewFile(bytes.NewReader(binaries["bin"]))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -46,3 +46,41 @@ func TestRestoreStdlibRoot(t *testing.T) {
 		t.Errorf("got response file %q, want %q", got, want)
 	}
 }
+
+func TestLastExtld(t *testing.T) {
+	for _, tc := range []struct {
+		args   []string
+		index  int
+		prefix string
+	}{
+		{[]string{"-s"}, -1, ""},
+		{[]string{"-extld", "cc"}, 1, ""},
+		{[]string{"-extld", "cc", "-extld=gcc", "-s"}, 2, "-extld="},
+		{[]string{"-extld=cc", "--extld", "gcc"}, 2, ""},
+		{[]string{"--extld=gcc", "-extldflags", "-static", "-extld"}, 0, "--extld="},
+	} {
+		if index, prefix := lastExtld(tc.args); index != tc.index || prefix != tc.prefix {
+			t.Errorf("lastExtld(%q) = %d, %q; want %d, %q", tc.args, index, prefix, tc.index, tc.prefix)
+		}
+	}
+}
+
+func TestSplitCompiler(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a compiler")
+	if err := os.WriteFile(file, nil, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		value, compiler, rest string
+	}{
+		{"cc", "cc", ""},
+		{"zig cc -target x86_64-linux-gnu", "zig", " cc -target x86_64-linux-gnu"},
+		{`'/a b/cc' -m64`, "/a b/cc", " -m64"},
+		{file, file, ""},
+		{"", "", ""},
+	} {
+		if compiler, rest := splitCompiler(tc.value); compiler != tc.compiler || rest != tc.rest {
+			t.Errorf("splitCompiler(%q) = %q, %q; want %q, %q", tc.value, compiler, rest, tc.compiler, tc.rest)
+		}
+	}
+}

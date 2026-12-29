@@ -98,6 +98,11 @@ func cc(args []string) error {
 		cmd.Stderr = os.Stderr
 		return cmd.Run()
 	} else {
-		return syscall.Exec(normalized[0], normalized, os.Environ())
+		// A -extld in gc_linkopts can be the name of a program in PATH.
+		path, err := exec.LookPath(normalized[0])
+		if err != nil {
+			return err
+		}
+		return syscall.Exec(path, normalized, os.Environ())
 	}
 }
