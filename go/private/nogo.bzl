@@ -29,22 +29,25 @@ def _go_register_nogo_impl(ctx):
     ctx.template(
         "BUILD.bazel",
         Label("//go/private:BUILD.nogo.bazel"),
-        substitutions = {
-            "{{nogo}}": ctx.attr.nogo,
-        },
         executable = False,
     )
     ctx.file(
         "scope.bzl",
         """
+# The registered nogo. The string is resolved here, with the repository mapping of
+# this repository, which can differ from the one of rules_go.
+NOGO = Label({nogo})
+
+# Whether a nogo other than the noop default_nogo is registered.
+CONFIGURED = NOGO != {default_nogo}
+
 INCLUDES = {includes}
 EXCLUDES = {excludes}
-CONFIGURED = {configured}
 """.format(
+            nogo = repr(ctx.attr.nogo),
+            default_nogo = _label_repr(Label("//:default_nogo")),
             includes = _scope_list_repr(ctx.attr.includes),
             excludes = _scope_list_repr(ctx.attr.excludes),
-            # Whether a nogo other than the noop default_nogo is registered.
-            configured = Label(ctx.attr.nogo) != Label(DEFAULT_NOGO),
         ),
         executable = False,
     )

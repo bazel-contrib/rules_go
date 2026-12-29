@@ -1,8 +1,10 @@
+load(":scope.bzl", "NOGO")
+
 package(default_visibility = ["//visibility:public"])
 
 alias(
     name = "nogo",
-    actual = "{{nogo}}",
+    actual = NOGO,
 )
 
 exports_files(["scope.bzl"])

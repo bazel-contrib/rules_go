@@ -4,3 +4,8 @@ go_bazel_test(
     name = "includes_exclude_test",
     srcs = ["includes_excludes_test.go"],
 )
+
+go_bazel_test(
+    name = "repo_mapping_test",
+    srcs = ["repo_mapping_test.go"],
+)
