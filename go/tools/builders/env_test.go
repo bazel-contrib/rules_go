@@ -162,7 +162,7 @@ func TestAbsCCLinker(t *testing.T) {
 			t.Errorf("%s: GO_CC is %q, want %q", tc.last, got, tc.compiler)
 		}
 		extld, found := lastExtld(args)
-		if !found || verbFromName(extld) != "cc" {
+		if !found || verbFromName(strings.TrimSuffix(extld, filepath.Ext(extld))) != "cc" {
 			t.Errorf("%s: %q doesn't end with the cc wrapper", tc.last, args)
 		}
 	}
