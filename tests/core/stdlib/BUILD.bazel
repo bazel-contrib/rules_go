@@ -1,4 +1,5 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_test")
+load("@io_bazel_rules_go//go/tools/bazel_testing:def.bzl", "go_bazel_test")
 load(":stdlib_files.bzl", "stdlib_files")
 
 go_test(
@@ -11,11 +12,9 @@ go_test(
     deps = ["//go/runfiles"],
 )
 
-go_test(
+go_bazel_test(
     name = "ldflags_test",
     srcs = ["ldflags_test.go"],
-    data = [":stdlib_files"],
-    deps = ["//go/runfiles"],
 )
 
 stdlib_files(name = "stdlib_files")

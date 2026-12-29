@@ -108,22 +108,9 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 
 	// Strip path prefix from source files in debug information.
 	os.Setenv("CGO_CFLAGS", os.Getenv("CGO_CFLAGS")+" "+strings.Join(defaultCFlags(output, cc), " "))
-	if strings.Contains(os.Getenv("CGO_LDFLAGS"), outputRoot) {
-		// The toolexec wrapper removes the flags that name output directories
-		// from the ones that cgo records. The go command then searches for all
-		// flags in the recorded ones. Before Go 1.26.11 and 1.27.4 that search
-		// runs past the end, and panics, if the last recorded flags are the
-		// first of all flags. This first flag is never recorded.
-		os.Setenv("CGO_LDFLAGS", "-L"+outputRoot+" "+os.Getenv("CGO_LDFLAGS"))
-	}
 	os.Setenv("CGO_LDFLAGS", os.Getenv("CGO_LDFLAGS")+" "+strings.Join(defaultLdFlags(), " "))
 
-	if err := absCCCompiler(cgoEnvVars, cgoAbsEnvFlags); err != nil {
-		return fmt.Errorf("error modifying cgo environment to absolute path: %v", err)
-	}
-
-	// Allow flags in CGO_LDFLAGS that wouldn't pass the security check. They must
-	// be allowed in the form that cgo records, so after absCCCompiler.
+	// Allow flags in CGO_LDFLAGS that wouldn't pass the security check.
 	// Workaround for golang.org/issue/42565.
 	var b strings.Builder
 	sep := ""
@@ -177,6 +164,17 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 	buildFlags = append(buildFlags, "-gcflags=all="+strings.Join(gcflags, " "))
 	buildFlags = append(buildFlags, "-ldflags=all="+strings.Join(ldflags, " "))
 	buildFlags = append(buildFlags, "-asmflags=all="+strings.Join(asmflags, " "))
+
+	if err := absCCCompiler(cgoEnvVars, cgoAbsEnvFlags); err != nil {
+		return fmt.Errorf("error modifying cgo environment to absolute path: %v", err)
+	}
+
+	// cgo records CGO_LDFLAGS in the archives. The cc wrapper puts the output
+	// root back, here and in GoLink.
+	if root := outputRoot(*out); root != "" {
+		os.Setenv("CGO_LDFLAGS", strings.ReplaceAll(os.Getenv("CGO_LDFLAGS"), root, stdlibRootPlaceholder))
+		os.Setenv(stdlibRootEnv, root)
+	}
 
 	installArgs := goenv.goCmd("install")
 	installArgs = append(installArgs, buildFlags...)

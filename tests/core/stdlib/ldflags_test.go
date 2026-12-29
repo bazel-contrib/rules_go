@@ -1,63 +1,162 @@
-/* Copyright 2026 The Bazel Authors. All rights reserved.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-   http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// Copyright 2026 The Bazel Authors. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//    http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
 package ldflags_test
 
 import (
 	"bytes"
+	"debug/elf"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
-	"github.com/bazelbuild/rules_go/go/runfiles"
+	"github.com/bazelbuild/rules_go/go/tools/bazel_testing"
 )
 
-func TestOutputDirLdflagsNotRecorded(t *testing.T) {
-	stdlibPkgDir, err := runfiles.Rlocation("_main/stdlib_/pkg")
+func TestMain(m *testing.M) {
+	bazel_testing.TestMain(m, bazel_testing.Args{
+		Main: `
+-- BUILD.bazel --
+load("@io_bazel_rules_go//go:def.bzl", "go_binary")
+
+go_binary(
+    name = "bin",
+    srcs = ["main.go"],
+    gc_linkopts = ["-linkmode=external"],
+    pure = "off",
+)
+
+-- main.go --
+package main
+
+import (
+	_ "net"
+	_ "runtime/cgo"
+)
+
+func main() {}
+`,
+	})
+}
+
+const placeholder = "__GO_BAZEL_STDLIB_ROOT__"
+
+func info(t *testing.T, suffix, key string) string {
+	out, err := bazel_testing.BazelOutput("info", "--platform_suffix="+suffix, key)
 	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// build builds the binary with linker flags that name its output directory and
+// returns the binary, that directory and the archives of the standard library.
+func build(t *testing.T, suffix string) ([]byte, string, map[string][]byte) {
+	binDir := info(t, suffix, "bazel-bin")
+	rel, err := filepath.Rel(info(t, suffix, "execution_root"), binDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel = filepath.ToSlash(rel)
+
+	args := []string{
+		"build",
+		"--platform_suffix=" + suffix,
+		"--linkopt=-Wl,-rpath," + rel + "/output_marker",
+		"--linkopt=-Wl,-rpath,vendor_marker",
+	}
+	if runtime.GOOS == "linux" {
+		// The go command doesn't allow the second flag if it checks the two.
+		args = append(args, "--linkopt=-Wl,--build-id", "--linkopt=-Wl,--build-id=sha1")
+	}
+	if err := bazel_testing.RunBazel(append(args, "//:bin")...); err != nil {
 		t.Fatal(err)
 	}
 
-	foundCgo := false
-	err = filepath.WalkDir(stdlibPkgDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || filepath.Ext(path) != ".a" {
-			return err
-		}
-		archive, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		// The flags are set by force_rebuild_transition in stdlib_files.bzl.
-		if d.Name() == "cgo.a" {
-			foundCgo = true
-			for _, dir := range []string{"stdlib_test_dir", "stdlib_test_quote_dir"} {
-				if !bytes.Contains(archive, []byte(dir)) {
-					t.Errorf("%s does not record the linker flag of the C toolchain with %s", path, dir)
-				}
-			}
-		}
-		if bytes.Contains(archive, []byte("stdlib_test_output_dir")) {
-			t.Errorf("%s records a linker flag that names an output directory", path)
-		}
-		return nil
-	})
+	binary, err := os.ReadFile(filepath.Join(binDir, "bin_", "bin"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !foundCgo {
-		t.Error("could not locate cgo.a")
+	pkgDirs, err := filepath.Glob(filepath.Join(binDir, "external", "*", "stdlib_", "pkg"))
+	if err != nil || len(pkgDirs) != 1 {
+		t.Fatalf("looking for the standard library: %v %q", err, pkgDirs)
+	}
+	archives := map[string][]byte{}
+	if err := fs.WalkDir(os.DirFS(pkgDirs[0]), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".a") {
+			return err
+		}
+		archives[p], err = os.ReadFile(filepath.Join(pkgDirs[0], p))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(archives) == 0 {
+		t.Fatalf("no archives in %s", pkgDirs[0])
+	}
+	return binary, rel, archives
+}
+
+func TestOutputDirLdflags(t *testing.T) {
+	binary, dir, archives := build(t, "a")
+	_, _, otherArchives := build(t, "b")
+
+	if len(archives) != len(otherArchives) {
+		t.Errorf("got %d and %d archives", len(archives), len(otherArchives))
+	}
+	recorded := false
+	for name, archive := range archives {
+		if !bytes.Equal(archive, otherArchives[name]) {
+			t.Errorf("%s differs between the configurations", name)
+		}
+		if bytes.Contains(archive, []byte("/bin/output_marker")) {
+			recorded = true
+		}
+	}
+	if !recorded {
+		t.Error("no archive records the linker flag")
+	}
+
+	if bytes.Contains(binary, []byte(placeholder)) {
+		t.Error("the binary was linked with a placeholder")
+	}
+	if !bytes.Contains(binary, []byte(dir+"/output_marker")) {
+		t.Errorf("the binary lacks the rpath in %s", dir)
+	}
+
+	if runtime.GOOS != "linux" {
+		return
+	}
+	file, err := elf.NewFile(bytes.NewReader(binary))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	var rpaths []string
+	for _, tag := range []elf.DynTag{elf.DT_RPATH, elf.DT_RUNPATH} {
+		values, err := file.DynString(tag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rpaths = append(rpaths, values...)
+	}
+	rpath := strings.Join(rpaths, ":")
+	first, second := strings.Index(rpath, "output_marker"), strings.Index(rpath, "vendor_marker")
+	if first < 0 || second < first {
+		t.Errorf("got rpath %q, want the output directory before vendor_marker", rpath)
 	}
 }

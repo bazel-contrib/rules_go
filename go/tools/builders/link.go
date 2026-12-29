@@ -222,6 +222,11 @@ func link(args []string) error {
 		return err
 	}
 	defer linkerCleanup()
+	// The archives of the standard library record linker flags with a
+	// placeholder for its output root.
+	if err := os.Setenv(stdlibRootEnv, outputRoot(goenv.goroot)); err != nil {
+		return err
+	}
 	// add in the unprocess pass through options
 	goargs = append(goargs, toolArgs...)
 	goargs = append(goargs, *main)

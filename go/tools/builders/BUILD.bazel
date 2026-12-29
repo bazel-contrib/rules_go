@@ -59,15 +59,6 @@ go_test(
 )
 
 go_test(
-    name = "filter_buildid_test",
-    size = "small",
-    srcs = [
-        "filter_buildid.go",
-        "filter_buildid_test.go",
-    ],
-)
-
-go_test(
     name = "nogo_fix_test",
     size = "small",
     srcs = [
@@ -119,6 +110,17 @@ go_test(
     srcs = [
         "nolint.go",
         "nolint_test.go",
+    ],
+)
+
+go_test(
+    name = "cc_test",
+    size = "small",
+    srcs = [
+        "cc.go",
+        "cc_test.go",
+        "env.go",
+        "flags.go",
     ],
 )
 
