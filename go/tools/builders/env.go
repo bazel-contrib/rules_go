@@ -206,8 +206,9 @@ func verbFromName(arg0 string) string {
 }
 
 // expandArgFiles replaces each "@file" argument with the arguments in the file,
-// as go tool link does, see cmd/internal/objabi.
-func expandArgFiles(args []string) ([]string, error) {
+// as go tool link does, see cmd/internal/objabi. gccFormat selects the format of
+// Go 1.27 and later, which encodeResponseFileArg writes.
+func expandArgFiles(args []string, gccFormat bool) ([]string, error) {
 	decode := strings.NewReplacer(`\\`, `\`, `\n`, "\n")
 	var expanded []string
 	for _, arg := range args {
@@ -220,17 +221,74 @@ func expandArgFiles(args []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(data), "\r", "")), "\n")
-		for i, line := range lines {
-			lines[i] = decode.Replace(line)
+		var fileArgs []string
+		if gccFormat {
+			fileArgs = splitResponseFile(string(data))
+		} else {
+			fileArgs = strings.Split(strings.TrimSpace(strings.ReplaceAll(string(data), "\r", "")), "\n")
+			for i, line := range fileArgs {
+				fileArgs[i] = decode.Replace(line)
+			}
 		}
-		nested, err := expandArgFiles(lines)
+		nested, err := expandArgFiles(fileArgs, gccFormat)
 		if err != nil {
 			return nil, err
 		}
 		expanded = append(expanded, nested...)
 	}
 	return expanded, nil
+}
+
+// splitResponseFile returns the arguments in a response file of Go 1.27 or later,
+// see ParseArgs in cmd/internal/objabi.
+func splitResponseFile(s string) []string {
+	var args []string
+	var arg strings.Builder
+	inArg := false // also true for an empty quoted argument
+	quote := byte(0)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\\' && quote != '\'':
+			next := s[i+1:]
+			if strings.HasPrefix(next, "\n") {
+				i++
+				continue
+			}
+			if strings.HasPrefix(next, "\r\n") {
+				i += 2
+				continue
+			}
+			if quote == 0 && next == "" {
+				continue
+			}
+			// Double quotes keep a backslash before any other character.
+			if quote == 0 || next != "" && strings.IndexByte("\\\"$`", next[0]) >= 0 {
+				i++
+				c = s[i]
+			}
+			arg.WriteByte(c)
+			inArg = true
+		case quote != 0 && c == quote:
+			quote = 0
+		case quote == 0 && (c == '\'' || c == '"'):
+			quote = c
+			inArg = true
+		case quote == 0 && strings.IndexByte(" \t\r\n", c) >= 0:
+			if inArg {
+				args = append(args, arg.String())
+				arg.Reset()
+				inArg = false
+			}
+		default:
+			arg.WriteByte(c)
+			inArg = true
+		}
+	}
+	if inArg {
+		args = append(args, arg.String())
+	}
+	return args
 }
 
 // lastExtld returns the value of the -extld that go tool link uses, which is the
@@ -284,7 +342,11 @@ func splitCompiler(value string) (compiler, rest string) {
 // set to a name which `verbFromName` can extract correctly, allowing go tool link
 // to be able to use the `builder cc` wrapper
 func absCCLinker(argList []string) ([]string, func(), error) {
-	expanded, err := expandArgFiles(argList)
+	gccFormat, err := onVersionOrHigher(27)
+	if err != nil {
+		return nil, nil, err
+	}
+	expanded, err := expandArgFiles(argList, gccFormat)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -317,7 +379,12 @@ func absCCLinker(argList []string) ([]string, func(), error) {
 	}
 
 	// The last -extld wins, also over one in an argument file.
-	return append(argList, "-extld", buildercc+rest), cleanup, nil
+	extld := quotePathIfNeeded(buildercc)
+	if rest = strings.TrimSpace(rest); rest != "" {
+		// A quoted compiler needs no space after it, but the wrapper does.
+		extld += " " + rest
+	}
+	return append(argList, "-extld", extld), cleanup, nil
 }
 
 // absCCCompiler modifies CGO flags to workaround relative paths.

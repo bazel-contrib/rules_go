@@ -55,20 +55,38 @@ func TestRestoreStdlibRootInResponseFile(t *testing.T) {
 }
 
 func TestExpandArgFiles(t *testing.T) {
-	dir := t.TempDir()
-	outer, inner := filepath.Join(dir, "outer"), filepath.Join(dir, "inner")
-	if err := os.WriteFile(outer, []byte("-s\r\n@"+inner+"\r\n"), 0o666); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(inner, []byte(`-extld=C:\\cc`+"\n"), 0o666); err != nil {
-		t.Fatal(err)
-	}
-	got, err := expandArgFiles([]string{"-w", "@" + outer})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"-w", "-s", `-extld=C:\cc`}; !reflect.DeepEqual(got, want) {
-		t.Errorf("got %q, want %q", got, want)
+	for _, tc := range []struct {
+		name, content string
+		// want is for Go 1.27 and later, wantLines for older versions.
+		want, wantLines []string
+	}{
+		{"backslashes", "-s\r\n-extld=C:\\\\cc\r\n", []string{"-s", `-extld=C:\cc`}, []string{"-s", `-extld=C:\cc`}},
+		{"several arguments on a line", "-extld=cc -s\n", []string{"-extld=cc", "-s"}, []string{"-extld=cc -s"}},
+		{"quotes", `-extld 'a "b" \c' "\"\$\d" ''`, []string{"-extld", `a "b" \c`, `"$\d`, ""}, []string{`-extld 'a "b" \c' "\"\$\d" ''`}},
+		{"escapes", `a\ b\'`, []string{"a b'"}, []string{`a\ b\'`}},
+		{"line continuation", "a\\\nb \"c\\\r\nd\"", []string{"ab", "cd"}, []string{`a\`, `b "c\`, `d"`}},
+	} {
+		dir := t.TempDir()
+		outer, inner := filepath.Join(dir, "outer"), filepath.Join(dir, "inner")
+		if err := os.WriteFile(outer, []byte("-w\n@"+strings.ReplaceAll(inner, `\`, `\\`)+"\n"), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(inner, []byte(tc.content), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		for _, gccFormat := range []bool{true, false} {
+			want := tc.wantLines
+			if gccFormat {
+				want = tc.want
+			}
+			got, err := expandArgFiles([]string{"@" + outer}, gccFormat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want = append([]string{"-w"}, want...); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s, gccFormat %t: got %q, want %q", tc.name, gccFormat, got, want)
+			}
+		}
 	}
 }
 
