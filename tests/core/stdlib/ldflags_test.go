@@ -32,6 +32,7 @@ func TestMain(m *testing.M) {
 		Main: `
 -- BUILD.bazel --
 load("@io_bazel_rules_go//go:def.bzl", "go_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
 go_binary(
     name = "bin",
@@ -62,9 +63,17 @@ go_binary(
     pure = "off",
 )
 
+# Makes the file an input of the link action.
+cc_library(
+    name = "extld_args",
+    additional_linker_inputs = ["extld.args"],
+)
+
 go_binary(
     name = "extld_in_arg_file",
     srcs = ["main.go"],
+    cdeps = [":extld_args"],
+    cgo = True,
     gc_linkopts = [
         "-linkmode=external",
         "@extld.args",
@@ -120,8 +129,6 @@ func build(t *testing.T, suffix string) (map[string][]byte, string, map[string][
 		// all recorded flags, so it has to allow them as it passes them to cgo.
 		args = append(args, `--linkopt=-Lvendor\SDK\lib`, "--linkopt=-Wl,--library-path,"+rel+"/lib")
 	}
-	// extld.args isn't an input of the link action.
-	args = append(args, "--strategy=GoLink=local")
 	names := []string{"bin", "own_extld", "default_extld", "extld_in_arg_file"}
 	for _, name := range names {
 		args = append(args, "//:"+name)
