@@ -51,6 +51,11 @@ go_test(
     srcs = ["child_exit_test.go"],
 )
 
+go_test(
+    name = "init_chdir_test",
+    srcs = ["init_chdir_test.go"],
+)
+
 -- os_exit_test.go --
 package os_exit
 
@@ -105,7 +110,14 @@ import (
 // Taken before main, as a test can do to restore the environment later.
 var initialEnv = os.Environ()
 
-func TestHelper(t *testing.T) {}
+func TestHelper(t *testing.T) {
+	// On Windows, the test wrapper sets GO_TEST_RUN_FROM_BAZEL for the process
+	// that it starts. This does the same on other systems.
+	if os.Getenv("START_LIKE_WRAPPER") != "" {
+		os.Unsetenv("START_LIKE_WRAPPER")
+		runHelper(t, append(os.Environ(), "GO_TEST_RUN_FROM_BAZEL=1"))
+	}
+}
 
 func runHelper(t *testing.T, env []string) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHelper$")
@@ -126,16 +138,53 @@ func TestHelperOfOtherTest(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o666); err != nil {
 		t.Fatal(err)
 	}
+	// Without GO_TEST_WRAP, the helper starts its test wrapper.
 	var env []string
 	for _, v := range initialEnv {
-		if !strings.HasPrefix(v, "GO_TEST_RUN_FROM_BAZEL=") {
+		if !strings.HasPrefix(v, "GO_TEST_RUN_FROM_BAZEL=") && !strings.HasPrefix(v, "GO_TEST_WRAP=") {
 			env = append(env, v)
 		}
 	}
 	// The last value of a variable wins.
-	runHelper(t, append(env, "TEST_PREMATURE_EXIT_FILE="+file))
+	runHelper(t, append(env,
+		"TEST_PREMATURE_EXIT_FILE="+file,
+		"XML_OUTPUT_FILE="+filepath.Join(t.TempDir(), "test.xml"),
+		"START_LIKE_WRAPPER=1",
+	))
 	if _, err := os.Stat(file); err != nil {
 		t.Errorf("the helper removed the file: %v", err)
+	}
+}
+
+-- init_chdir_test.go --
+package init_chdir
+
+import (
+	"os"
+	"runtime"
+	"testing"
+)
+
+// Sets up once, although the test wrapper starts the test executable again.
+func init() {
+	if os.Getenv("SET_UP") != "" {
+		return
+	}
+	if err := os.Chdir(os.Getenv("TEST_TMPDIR")); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile("fixture.txt", nil, 0o666); err != nil {
+		panic(err)
+	}
+	os.Setenv("SET_UP", "1")
+}
+
+func TestFixture(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the test wrapper doesn't keep the working directory")
+	}
+	if _, err := os.Stat("fixture.txt"); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -183,6 +232,12 @@ func TestExitFromTestFails(t *testing.T) {
 
 func TestOtherExitsPass(t *testing.T) {
 	if err := bazel_testing.RunBazel("test", "//:test_main_exit_test", "//:child_exit_test", "//:helper_test"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInitKeepsDirectory(t *testing.T) {
+	if err := bazel_testing.RunBazel("test", "//:init_chdir_test"); err != nil {
 		t.Fatal(err)
 	}
 }

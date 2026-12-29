@@ -174,9 +174,8 @@ func Wrap(pkg string) error {
 	cmd.Stderr = io.MultiWriter(os.Stderr, streamMerger.ErrW)
 	cmd.Stdout = io.MultiWriter(os.Stdout, streamMerger.OutW)
 	// The child runs the tests, so it is the one that has to update the file.
-	// Its chdir package init() only takes it over with GO_TEST_RUN_FROM_BAZEL.
 	if chdir.PrematureExitFile != "" {
-		cmd.Env = append(cmd.Env, "GO_TEST_RUN_FROM_BAZEL=1", "TEST_PREMATURE_EXIT_FILE="+chdir.PrematureExitFile)
+		cmd.Env = append(cmd.Env, chdir.WrappedPrematureExitFileEnv+"="+chdir.PrematureExitFile)
 	}
 	streamMerger.Start()
 	err := cmd.Run()
