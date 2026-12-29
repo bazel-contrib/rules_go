@@ -163,51 +163,22 @@ func (e *env) runCommandToFile(out, err io.Writer, args []string) error {
 	return runAndLogCommand(cmd, e.verbose)
 }
 
-func symlinkBuilderCC() (func(), string, error) {
-	absPath, err := filepath.Abs(os.Args[0])
-	if err != nil {
-		return nil, "", err
-	}
+// builderVerbEnv names the environment variable that selects the builder verb in
+// place of the first argument. Set it only for a program that takes the path of
+// an executable but no arguments for it.
+const builderVerbEnv = "GO_BUILDER_VERB"
 
-	dirname, err := os.MkdirTemp("", "")
-	if err != nil {
-		return nil, "", err
-	}
-
-	// re-use the file extension if there is one (mostly for .exe)
-	builderPath := filepath.Join(dirname, "builder-cc"+filepath.Ext(os.Args[0]))
-
-	if err := os.Symlink(absPath, builderPath); err != nil {
-		_ = os.RemoveAll(dirname)
-		return nil, "", err
-	}
-
-	return func() { _ = os.RemoveAll(dirname) }, builderPath, nil
+// takeVerbFromEnv returns the verb set in builderVerbEnv, if any, and clears it
+// so that the processes started by the builder don't inherit it.
+func takeVerbFromEnv() string {
+	verb := os.Getenv(builderVerbEnv)
+	os.Unsetenv(builderVerbEnv)
+	return verb
 }
 
-var symlinkBuilderName = regexp.MustCompile(`.*builder-(\w+)(\.exe)?$`)
-
-// verbFromName parses the builder verb from the builder name so
-// that the builder+verb can be invoked in a way that allows the verb
-// to be part of the program name, rather than requring it to be in the
-// arg list. this makes it easier to set a program like `builder cc` as
-// an environment variable in a way that is more compatible
-func verbFromName(arg0 string) string {
-	matches := symlinkBuilderName.FindAllStringSubmatch(arg0, 1)
-	if len(matches) != 1 {
-		return ""
-	}
-
-	if len(matches[0]) < 2 {
-		return ""
-	}
-
-	return matches[0][1]
-}
-
-// absCCLinker sets the target of the `-extld` to a name which `verbFromName`
-// can extract correctly, allowing go tool link to be able to use the `builder cc` wrapper
-func absCCLinker(argList []string) (func(), error) {
+// absCCLinker replaces the value of -extld with the path of this builder and
+// sets the environment so that it runs as `builder cc` for the original value.
+func absCCLinker(argList []string) error {
 	extldIndex := -1
 	for i, arg := range argList {
 		if arg == "-extld" && i+1 < len(argList) {
@@ -216,31 +187,40 @@ func absCCLinker(argList []string) (func(), error) {
 		}
 	}
 	if extldIndex < 0 {
-		// if we don't find extld just return
-		// a noop cleanup function
-		return func() {}, nil
+		return nil
 	}
 
-	cleanup, buildercc, err := symlinkBuilderCC()
+	builder, err := quoteToolPath(abs(os.Args[0]))
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	err = os.Setenv("GO_CC", argList[extldIndex])
-	if err != nil {
-		cleanup()
-		return nil, err
+	for name, value := range map[string]string{
+		"GO_CC":        argList[extldIndex],
+		"GO_CC_ROOT":   abs("."),
+		builderVerbEnv: "cc",
+	} {
+		if err := os.Setenv(name, value); err != nil {
+			return err
+		}
 	}
+	argList[extldIndex] = builder
+	return nil
+}
 
-	err = os.Setenv("GO_CC_ROOT", abs("."))
-	if err != nil {
-		cleanup()
-		return nil, err
+// quoteToolPath quotes the absolute path of a program if needed for the flags of
+// Go tools that take a command. They split it at spaces, have no escape
+// character and only treat a quote at the start of a word as one, see
+// cmd/internal/quoted.
+func quoteToolPath(path string) (string, error) {
+	if !strings.ContainsAny(path, " \t\r\n") {
+		return path, nil
 	}
-
-	argList[extldIndex] = buildercc
-
-	return cleanup, nil
+	for _, quote := range []string{"'", `"`} {
+		if !strings.Contains(path, quote) {
+			return quote + path + quote, nil
+		}
+	}
+	return "", fmt.Errorf("path %s contains both single and double quotes", path)
 }
 
 // absCCCompiler modifies CGO flags to workaround relative paths.

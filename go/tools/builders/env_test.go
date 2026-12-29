@@ -1,31 +1,76 @@
-//go:build !windows
-
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
 
-func TestVerbFromName(t *testing.T) {
-	testCases := []struct {
-		name string
-		verb string
-	}{
-		{"/a/b/c/d/builder", ""},
-		{"builder", ""},
-		{"/a/b/c/d/builder-cc", "cc"},
-		{"builder-ld", "ld"},
-		{"c:\\builder\\builder.exe", ""},
-		{"c:\\builder with spaces\\builder-cc.exe", "cc"},
+func TestAbsCCLinker(t *testing.T) {
+	// Restore the variables set by absCCLinker after the test.
+	for _, name := range []string{"GO_CC", "GO_CC_ROOT", builderVerbEnv} {
+		t.Setenv(name, "")
 	}
 
-	for _, tc := range testCases {
-		result := verbFromName(tc.name)
-		if result != tc.verb {
-			t.Fatalf("retrieved invalid verb %q from name %q", result, tc.name)
+	args := []string{"-extld", "some-cc", "-extldflags", "-static"}
+	if err := absCCLinker(args); err != nil {
+		t.Fatal(err)
+	}
+
+	extld := strings.Trim(args[1], `'"`)
+	if !filepath.IsAbs(extld) {
+		t.Errorf("-extld %q is not absolute", extld)
+	}
+	builder, err := os.Stat(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(extld); err != nil || !os.SameFile(info, builder) {
+		t.Errorf("-extld %q is not this program: %v", extld, err)
+	}
+	if got := os.Getenv("GO_CC"); got != "some-cc" {
+		t.Errorf("GO_CC is %q; want some-cc", got)
+	}
+	if verb := takeVerbFromEnv(); verb != "cc" {
+		t.Errorf("takeVerbFromEnv() = %q; want cc", verb)
+	}
+	if verb, ok := os.LookupEnv(builderVerbEnv); ok {
+		t.Errorf("%s is still set to %q", builderVerbEnv, verb)
+	}
+}
+
+func TestAbsCCLinkerWithoutExtld(t *testing.T) {
+	t.Setenv(builderVerbEnv, "")
+	args := []string{"-extldflags", "-static"}
+	if err := absCCLinker(args); err != nil {
+		t.Fatal(err)
+	}
+	if verb := os.Getenv(builderVerbEnv); verb != "" {
+		t.Errorf("%s is %q; want it unset", builderVerbEnv, verb)
+	}
+}
+
+func TestQuoteToolPath(t *testing.T) {
+	for _, tc := range []struct {
+		path, want string
+	}{
+		{"/a/b/builder", "/a/b/builder"},
+		{`C:\a\builder.exe`, `C:\a\builder.exe`},
+		{`C:\a b\builder.exe`, `'C:\a b\builder.exe'`},
+		{"/a'b\"c/builder", "/a'b\"c/builder"},
+		{"/a'b c/builder", `"/a'b c/builder"`},
+	} {
+		got, err := quoteToolPath(tc.path)
+		if err != nil {
+			t.Errorf("%s: %v", tc.path, err)
+		} else if got != tc.want {
+			t.Errorf("%s: got %s, want %s", tc.path, got, tc.want)
 		}
+	}
+	if got, err := quoteToolPath(`/a'b"c d/builder`); err == nil {
+		t.Errorf("got %s for a path with both kinds of quotes, want an error", got)
 	}
 }
 
