@@ -1,24 +1,12 @@
 package main
 
 import (
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
-
-// Act as the cc wrapper when started as the linker set by absCCLinker, as the
-// builder does. This doesn't require a C toolchain.
-func TestMain(m *testing.M) {
-	if takeVerbFromEnv() == "cc" {
-		fmt.Printf("%s,%q", os.Getenv("GO_CC"), os.Getenv(builderVerbEnv))
-		os.Exit(0)
-	}
-	os.Exit(m.Run())
-}
 
 func TestAbsCCLinker(t *testing.T) {
 	// Restore the variables set by absCCLinker after the test.
@@ -35,17 +23,21 @@ func TestAbsCCLinker(t *testing.T) {
 	if !filepath.IsAbs(extld) {
 		t.Errorf("-extld %q is not absolute", extld)
 	}
-	// Run no tests if the child doesn't act as the wrapper, or it would start
-	// itself again.
-	cmd := exec.Command(extld, "-test.run=^$")
-	// The working directory can be too long to start a process in on Windows.
-	cmd.Dir = filepath.Dir(extld)
-	out, err := cmd.CombinedOutput()
+	builder, err := os.Stat(os.Args[0])
 	if err != nil {
-		t.Fatalf("running %q: %v\n%s", extld, err, out)
+		t.Fatal(err)
 	}
-	if got, want := string(out), `some-cc,""`; got != want {
-		t.Errorf("%q printed %q; want %q", extld, got, want)
+	if info, err := os.Stat(extld); err != nil || !os.SameFile(info, builder) {
+		t.Errorf("-extld %q is not this program: %v", extld, err)
+	}
+	if got := os.Getenv("GO_CC"); got != "some-cc" {
+		t.Errorf("GO_CC is %q; want some-cc", got)
+	}
+	if verb := takeVerbFromEnv(); verb != "cc" {
+		t.Errorf("takeVerbFromEnv() = %q; want cc", verb)
+	}
+	if verb, ok := os.LookupEnv(builderVerbEnv); ok {
+		t.Errorf("%s is still set to %q", builderVerbEnv, verb)
 	}
 }
 
@@ -67,7 +59,8 @@ func TestQuoteToolPath(t *testing.T) {
 		{"/a/b/builder", "/a/b/builder"},
 		{`C:\a\builder.exe`, `C:\a\builder.exe`},
 		{`C:\a b\builder.exe`, `'C:\a b\builder.exe'`},
-		{"/a'b/builder", `"/a'b/builder"`},
+		{"/a'b\"c/builder", "/a'b\"c/builder"},
+		{"/a'b c/builder", `"/a'b c/builder"`},
 	} {
 		got, err := quoteToolPath(tc.path)
 		if err != nil {
@@ -76,7 +69,7 @@ func TestQuoteToolPath(t *testing.T) {
 			t.Errorf("%s: got %s, want %s", tc.path, got, tc.want)
 		}
 	}
-	if got, err := quoteToolPath(`/a'b"c/builder`); err == nil {
+	if got, err := quoteToolPath(`/a'b"c d/builder`); err == nil {
 		t.Errorf("got %s for a path with both kinds of quotes, want an error", got)
 	}
 }

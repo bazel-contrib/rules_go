@@ -207,11 +207,12 @@ func absCCLinker(argList []string) error {
 	return nil
 }
 
-// quoteToolPath quotes path if needed for the flags of Go tools that take a
-// command. They split it at spaces and have no escape character, see
+// quoteToolPath quotes the absolute path of a program if needed for the flags of
+// Go tools that take a command. They split it at spaces, have no escape
+// character and only treat a quote at the start of a word as one, see
 // cmd/internal/quoted.
 func quoteToolPath(path string) (string, error) {
-	if !strings.ContainsAny(path, " \t\r\n'\"") {
+	if !strings.ContainsAny(path, " \t\r\n") {
 		return path, nil
 	}
 	for _, quote := range []string{"'", `"`} {
