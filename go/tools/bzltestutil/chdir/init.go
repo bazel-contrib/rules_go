@@ -70,6 +70,11 @@ var (
 
 	// Initial working directory.
 	TestExecDir string
+
+	// Value of TEST_PREMATURE_EXIT_FILE if Bazel started this test executable.
+	// The variable is removed before user packages are initialized, so that
+	// the processes that tests start don't update the file.
+	PrematureExitFile string
 )
 
 const isWindows = os.PathSeparator == '\\'
@@ -78,6 +83,9 @@ func init() {
 	if os.Getenv("GO_TEST_RUN_FROM_BAZEL") == "" {
 		return
 	}
+
+	PrematureExitFile = os.Getenv("TEST_PREMATURE_EXIT_FILE")
+	os.Unsetenv("TEST_PREMATURE_EXIT_FILE")
 
 	var err error
 	TestExecDir, err = os.Getwd()

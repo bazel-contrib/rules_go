@@ -42,6 +42,11 @@ go_test(
 )
 
 go_test(
+    name = "helper_test",
+    srcs = ["helper_test.go"],
+)
+
+go_test(
     name = "child_exit_test",
     srcs = ["child_exit_test.go"],
 )
@@ -84,6 +89,54 @@ func TestMain(m *testing.M) {
 
 func TestSkipped(t *testing.T) {
 	t.Fatal("not reached")
+}
+
+-- helper_test.go --
+package helper
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Taken before main, as a test can do to restore the environment later.
+var initialEnv = os.Environ()
+
+func TestHelper(t *testing.T) {}
+
+func runHelper(t *testing.T, env []string) {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelper$")
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+func TestHelperWithInitialEnvironment(t *testing.T) {
+	runHelper(t, initialEnv)
+}
+
+// A process that Bazel didn't start as a go_test, such as a helper of a test in
+// another language, leaves the file to its parent.
+func TestHelperOfOtherTest(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "premature_exit")
+	if err := os.WriteFile(file, nil, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	var env []string
+	for _, v := range initialEnv {
+		if !strings.HasPrefix(v, "GO_TEST_RUN_FROM_BAZEL=") {
+			env = append(env, v)
+		}
+	}
+	// The last value of a variable wins.
+	runHelper(t, append(env, "TEST_PREMATURE_EXIT_FILE="+file))
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("the helper removed the file: %v", err)
+	}
 }
 
 -- child_exit_test.go --
@@ -129,7 +182,7 @@ func TestExitFromTestFails(t *testing.T) {
 }
 
 func TestOtherExitsPass(t *testing.T) {
-	if err := bazel_testing.RunBazel("test", "//:test_main_exit_test", "//:child_exit_test"); err != nil {
+	if err := bazel_testing.RunBazel("test", "//:test_main_exit_test", "//:child_exit_test", "//:helper_test"); err != nil {
 		t.Fatal(err)
 	}
 }

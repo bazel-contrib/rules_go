@@ -229,9 +229,7 @@ func main() {
 	{{end}}
 
 	tests, examples := testsInShard()
-	// Test binaries that this process starts have to be able to exit early.
-	prematureExitFile := os.Getenv("TEST_PREMATURE_EXIT_FILE")
-	_ = os.Unsetenv("TEST_PREMATURE_EXIT_FILE")
+	prematureExitFile := bzltestutil.PrematureExitFile()
 	m := testing.MainStart(prematureExitDeps{file: prematureExitFile}, tests, benchmarks, fuzzTargets, examples)
 	if prematureExitFile != "" {
 		// Like 'go test', panic if a test calls os.Exit(0).
