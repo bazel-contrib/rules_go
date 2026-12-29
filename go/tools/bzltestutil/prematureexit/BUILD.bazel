@@ -1,0 +1,18 @@
+load("//go:def.bzl", "go_tool_library")
+
+go_tool_library(
+    name = "prematureexit",
+    srcs = ["init.go"],
+    # We add "+initfirst/" to the package path so this package is initialized
+    # before user code. See the package documentation in init.go.
+    importmap = "+initfirst/github.com/bazelbuild/rules_go/go/tools/bzltestutil/prematureexit",
+    importpath = "github.com/bazelbuild/rules_go/go/tools/bzltestutil/prematureexit",
+    visibility = ["//go/tools/bzltestutil:__pkg__"],
+)
+
+filegroup(
+    name = "all_files",
+    testonly = True,
+    srcs = glob(["**"]),
+    visibility = ["//visibility:public"],
+)

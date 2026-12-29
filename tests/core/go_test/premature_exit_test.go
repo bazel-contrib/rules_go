@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 	bazel_testing.TestMain(m, bazel_testing.Args{
 		Main: `
 -- BUILD.bazel --
-load("@io_bazel_rules_go//go:def.bzl", "go_test")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_test(
     name = "os_exit_test",
@@ -41,9 +41,22 @@ go_test(
     srcs = ["test_main_exit_test.go"],
 )
 
+go_library(
+    name = "saved",
+    srcs = ["saved.go"],
+    importpath = "example.com/saved",
+)
+
 go_test(
     name = "helper_test",
     srcs = ["helper_test.go"],
+    deps = [":saved"],
+)
+
+go_test(
+    name = "helper_then_exit_test",
+    srcs = ["helper_then_exit_test.go"],
+    deps = [":saved"],
 )
 
 go_test(
@@ -102,6 +115,38 @@ func TestSkipped(t *testing.T) {
 	t.Fatal("not reached")
 }
 
+-- saved.go --
+// Package saved keeps the environment that the process was started with. It is
+// initialized before most packages, as it only imports syscall.
+package saved
+
+import "syscall"
+
+var Env = syscall.Environ()
+
+-- helper_then_exit_test.go --
+package helper_then_exit
+
+import (
+	"os"
+	"os/exec"
+	"syscall"
+	"testing"
+
+	"example.com/saved"
+)
+
+func TestExit(t *testing.T) {
+	if os.Getenv("HELPER") != "" {
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestExit$")
+	cmd.Env = append(saved.Env, "HELPER=1")
+	// The result doesn't matter, as this test exits before it can report it.
+	_ = cmd.Run()
+	syscall.Exit(0)
+}
+
 -- helper_test.go --
 package helper
 
@@ -111,12 +156,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"example.com/saved"
 )
 
 // Taken before main, as a test can do to restore the environment later.
 var initialEnv = os.Environ()
 
 func TestHelper(t *testing.T) {
+	if os.Getenv("EXIT_EARLY") != "" {
+		os.Exit(0)
+	}
 	// On Windows, the test wrapper sets GO_TEST_RUN_FROM_BAZEL for the process
 	// that it starts. This does the same on other systems.
 	if os.Getenv("START_LIKE_WRAPPER") != "" {
@@ -135,6 +185,11 @@ func runHelper(t *testing.T, env []string) {
 
 func TestHelperWithInitialEnvironment(t *testing.T) {
 	runHelper(t, initialEnv)
+}
+
+// The helper may exit early, as it isn't the test that Bazel started.
+func TestHelperWithEnvironmentOfDependency(t *testing.T) {
+	runHelper(t, append(saved.Env, "EXIT_EARLY=1"))
 }
 
 // A process that Bazel didn't start as a go_test, such as a helper of a test in
@@ -228,7 +283,7 @@ func TestExitFromTestFails(t *testing.T) {
 	targets := []string{"//:os_exit_test"}
 	if bazel_testing.BazelMajorVersion() >= 8 {
 		// Bazel 7 doesn't check TEST_PREMATURE_EXIT_FILE.
-		targets = append(targets, "//:syscall_exit_test")
+		targets = append(targets, "//:syscall_exit_test", "//:helper_then_exit_test")
 	}
 	for _, target := range targets {
 		t.Run(target, func(t *testing.T) {

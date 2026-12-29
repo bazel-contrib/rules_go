@@ -70,31 +70,13 @@ var (
 
 	// Initial working directory.
 	TestExecDir string
-
-	// Value of TEST_PREMATURE_EXIT_FILE if this process has to update the file,
-	// as Bazel started it as a go_test or the test wrapper handed it on.
-	PrematureExitFile string
 )
-
-// WrappedPrematureExitFileEnv hands the file from the test wrapper to the test
-// executable that it starts.
-const WrappedPrematureExitFileEnv = "GO_TEST_WRAPPED_PREMATURE_EXIT_FILE"
 
 const isWindows = os.PathSeparator == '\\'
 
 func init() {
-	// Both variables are removed before user packages are initialized, so that
-	// no process that a test starts updates the file.
-	file := os.Getenv("TEST_PREMATURE_EXIT_FILE")
-	os.Unsetenv("TEST_PREMATURE_EXIT_FILE")
-	PrematureExitFile = os.Getenv(WrappedPrematureExitFileEnv)
-	os.Unsetenv(WrappedPrematureExitFileEnv)
-
 	if os.Getenv("GO_TEST_RUN_FROM_BAZEL") == "" {
 		return
-	}
-	if PrematureExitFile == "" {
-		PrematureExitFile = file
 	}
 
 	var err error
