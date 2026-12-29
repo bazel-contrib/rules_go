@@ -28,6 +28,12 @@ deps_replace_compiler_deps_test
 Checks that a package in the ``deps`` of `go_proto_library`_ replaces the
 package with the same import path that a compiler brings.
 
+compiler_deps_keep_each_other_test
+----------------------------------
+
+Checks that a package that one compiler brings doesn't replace the package with
+the same import path that another compiler brings.
+
 adjusted_import_test
 --------------------
 

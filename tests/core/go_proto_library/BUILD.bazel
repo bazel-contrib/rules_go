@@ -137,6 +137,39 @@ go_test(
     ],
 )
 
+# compiler_deps_keep_each_other_test
+go_library(
+    name = "private_protoreflect_lib",
+    embed = ["@org_golang_google_protobuf//reflect/protoreflect:go_default_library"],
+    importmap = "github.com/bazelbuild/rules_go/tests/core/go_proto_library/private/protoreflect",
+)
+
+go_proto_compiler(
+    name = "compiler_with_private_protoreflect",
+    plugin = "@org_golang_google_grpc_cmd_protoc_gen_go_grpc//:protoc-gen-go-grpc",
+    suffix = "_grpc.pb.go",
+    deps = [":private_protoreflect_lib"],
+)
+
+go_proto_library(
+    name = "private_protoreflect_go_proto",
+    compilers = [
+        ":compiler_with_private_protoreflect",
+        "@io_bazel_rules_go//proto:go_proto",
+    ],
+    importpath = "github.com/bazelbuild/rules_go/tests/core/go_proto_library/foo",
+    proto = ":foo_proto",
+)
+
+go_test(
+    name = "compiler_deps_keep_each_other_test",
+    srcs = ["compiler_deps_keep_each_other_test.go"],
+    deps = [
+        ":private_protoreflect_go_proto",
+        "@org_golang_google_protobuf//reflect/protoreflect:go_default_library",
+    ],
+)
+
 # proxy_test
 go_test(
     name = "proxy_test",
