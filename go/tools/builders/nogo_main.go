@@ -697,6 +697,21 @@ func checkAnalysisResults(actions []*action, pkg *goPackage) ([]diagnosticEntry,
 	return diagnostics, errors.New(errMsg.String())
 }
 
+// lazyRegexp compiles a validated regular expression on first use so nogo
+// processes that emit no diagnostics avoid compiling config regexes at startup.
+type lazyRegexp struct {
+	pattern string
+	once    sync.Once
+	re      *regexp.Regexp
+}
+
+func (r *lazyRegexp) MatchString(s string) bool {
+	r.once.Do(func() {
+		r.re = regexp.MustCompile(r.pattern)
+	})
+	return r.re.MatchString(s)
+}
+
 // config determines which source files an analyzer will emit diagnostics for.
 // config values are generated in another file that is compiled with
 // nogo_main.go by the nogo rule.
@@ -704,11 +719,11 @@ type config struct {
 	// onlyFiles is a list of regular expressions that match files an analyzer
 	// will emit diagnostics for. When empty, the analyzer will emit diagnostics
 	// for all files.
-	onlyFiles []*regexp.Regexp
+	onlyFiles []*lazyRegexp
 
 	// excludeFiles is a list of regular expressions that match files that an
 	// analyzer will not emit diagnostics for.
-	excludeFiles []*regexp.Regexp
+	excludeFiles []*lazyRegexp
 
 	// analyzerFlags is a map of flag names to flag values which will be passed
 	// to Analyzer.Flags. Note that no leading '-' should be present in a flag
