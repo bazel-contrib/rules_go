@@ -179,8 +179,9 @@ func (d prematureExitDeps) SetPanicOnExit0(running bool) {
 	var err error
 	if running {
 		err = os.WriteFile(d.file, nil, 0o666)
-	} else {
-		err = os.Remove(d.file)
+	} else if err = os.Remove(d.file); os.IsNotExist(err) {
+		// testing.M.Run doesn't say that the tests run if it can't start a profile.
+		err = nil
 	}
 	if err != nil {
 		log.Fatalf("Failed to update TEST_PREMATURE_EXIT_FILE: %v", err)

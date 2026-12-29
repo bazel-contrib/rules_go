@@ -56,6 +56,12 @@ go_test(
     srcs = ["init_chdir_test.go"],
 )
 
+go_test(
+    name = "profile_error_test",
+    srcs = ["profile_error_test.go"],
+    args = ["-test.cpuprofile=/does/not/exist/cpu"],
+)
+
 -- os_exit_test.go --
 package os_exit
 
@@ -188,6 +194,13 @@ func TestFixture(t *testing.T) {
 	}
 }
 
+-- profile_error_test.go --
+package profile_error
+
+import "testing"
+
+func TestPass(t *testing.T) {}
+
 -- child_exit_test.go --
 package child_exit
 
@@ -238,6 +251,13 @@ func TestOtherExitsPass(t *testing.T) {
 
 func TestInitKeepsDirectory(t *testing.T) {
 	if err := bazel_testing.RunBazel("test", "//:init_chdir_test"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// testing.M.Run doesn't create the file if it can't start a profile.
+func TestProfileErrorPasses(t *testing.T) {
+	if err := bazel_testing.RunBazel("test", "//:profile_error_test"); err != nil {
 		t.Fatal(err)
 	}
 }
