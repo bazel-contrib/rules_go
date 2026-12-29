@@ -51,6 +51,29 @@ go_binary(
     pure = "off",
 )
 
+# Selects the default linker of the Go linker instead.
+go_binary(
+    name = "default_extld",
+    srcs = ["main.go"],
+    gc_linkopts = [
+        "-linkmode=external",
+        "-extld=",
+    ],
+    pure = "off",
+)
+
+go_binary(
+    name = "extld_in_arg_file",
+    srcs = ["main.go"],
+    gc_linkopts = [
+        "-linkmode=external",
+        "@extld.args",
+    ],
+    pure = "off",
+)
+
+-- extld.args --
+-extld=cc
 -- main.go --
 package main
 
@@ -93,13 +116,22 @@ func build(t *testing.T, suffix string) (map[string][]byte, string, map[string][
 	if runtime.GOOS == "linux" {
 		// The go command doesn't allow the second flag if it checks the two.
 		args = append(args, "--linkopt=-Wl,--build-id", "--linkopt=-Wl,--build-id=sha1")
+		// Before Go 1.26.11 and 1.27.4 backslashes make the go command check
+		// all recorded flags, so it has to allow them as it passes them to cgo.
+		args = append(args, `--linkopt=-Lvendor\SDK\lib`, "--linkopt=-Wl,--library-path,"+rel+"/lib")
 	}
-	if err := bazel_testing.RunBazel(append(args, "//:bin", "//:own_extld")...); err != nil {
+	// extld.args isn't an input of the link action.
+	args = append(args, "--strategy=GoLink=local")
+	names := []string{"bin", "own_extld", "default_extld", "extld_in_arg_file"}
+	for _, name := range names {
+		args = append(args, "//:"+name)
+	}
+	if err := bazel_testing.RunBazel(args...); err != nil {
 		t.Fatal(err)
 	}
 
 	binaries := map[string][]byte{}
-	for _, name := range []string{"bin", "own_extld"} {
+	for _, name := range names {
 		binaries[name], err = os.ReadFile(filepath.Join(binDir, name+"_", name))
 		if err != nil {
 			t.Fatal(err)

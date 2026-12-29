@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"errors"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,30 +32,29 @@ func outputRoot(path string) string {
 }
 
 // restoreStdlibRoot puts root back in place of stdlibRootPlaceholder in the
-// arguments of the C compiler and in the response files that they name. The Go
-// linker writes one if the command line is long.
+// arguments of the C compiler. If they are too long, the Go linker writes all of
+// them to a response file and passes only that.
 func restoreStdlibRoot(args []string, root string) error {
 	for i, arg := range args {
 		args[i] = strings.ReplaceAll(arg, stdlibRootPlaceholder, root)
-		file, ok := strings.CutPrefix(args[i], "@")
-		if !ok {
-			continue
-		}
-		data, err := os.ReadFile(file)
-		if errors.Is(err, fs.ErrNotExist) {
-			// Not a response file, such as @loader_path in an rpath.
-			continue
-		} else if err != nil {
-			return err
-		}
-		if bytes.Contains(data, []byte(stdlibRootPlaceholder)) {
-			data = bytes.ReplaceAll(data, []byte(stdlibRootPlaceholder), []byte(root))
-			if err := os.WriteFile(file, data, 0o666); err != nil {
-				return err
-			}
-		}
 	}
-	return nil
+	// An "@" elsewhere, such as in "-rpath @loader_path", names no file.
+	if len(args) != 1 {
+		return nil
+	}
+	file, ok := strings.CutPrefix(args[0], "@")
+	if !ok {
+		return nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	if !bytes.Contains(data, []byte(stdlibRootPlaceholder)) {
+		return nil
+	}
+	data = bytes.ReplaceAll(data, []byte(stdlibRootPlaceholder), []byte(root))
+	return os.WriteFile(file, data, 0o666)
 }
 
 func cc(args []string) error {

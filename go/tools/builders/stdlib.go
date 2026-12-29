@@ -110,22 +110,6 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 	os.Setenv("CGO_CFLAGS", os.Getenv("CGO_CFLAGS")+" "+strings.Join(defaultCFlags(output, cc), " "))
 	os.Setenv("CGO_LDFLAGS", os.Getenv("CGO_LDFLAGS")+" "+strings.Join(defaultLdFlags(), " "))
 
-	// Allow flags in CGO_LDFLAGS that wouldn't pass the security check.
-	// Workaround for golang.org/issue/42565.
-	var b strings.Builder
-	sep := ""
-	cgoLdflags, _ := splitQuoted(os.Getenv("CGO_LDFLAGS"))
-	for _, f := range cgoLdflags {
-		b.WriteString(sep)
-		sep = "|"
-		b.WriteString(regexp.QuoteMeta(f))
-		// If the flag if -framework, the flag value needs to be in the same
-		// condition.
-		if f == "-framework" {
-			sep = " "
-		}
-	}
-	os.Setenv("CGO_LDFLAGS_ALLOW", b.String())
 	os.Setenv("GODEBUG", "installgoroot=all")
 
 	// Build the commands needed to build the std library in the right mode
@@ -175,6 +159,27 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 		os.Setenv("CGO_LDFLAGS", strings.ReplaceAll(os.Getenv("CGO_LDFLAGS"), root, stdlibRootPlaceholder))
 		os.Setenv(stdlibRootEnv, root)
 	}
+
+	// Allow flags in CGO_LDFLAGS that wouldn't pass the security check.
+	// The go command checks the flags as they are passed to it, so this comes
+	// after the substitutions above.
+	// Workaround for golang.org/issue/42565.
+	var b strings.Builder
+	sep := ""
+	cgoLdflags, _ := splitQuoted(os.Getenv("CGO_LDFLAGS"))
+	for _, f := range cgoLdflags {
+		b.WriteString(sep)
+		sep = "|"
+		b.WriteString(regexp.QuoteMeta(f))
+		// If the flag if -framework, the flag value needs to be in the same
+		// condition.
+		if f == "-framework" {
+			sep = " "
+		}
+	}
+	// Without anchors, a flag that is a prefix of another one in the list would
+	// hide it.
+	os.Setenv("CGO_LDFLAGS_ALLOW", "^(?:"+b.String()+")$")
 
 	installArgs := goenv.goCmd("install")
 	installArgs = append(installArgs, buildFlags...)

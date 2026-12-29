@@ -217,7 +217,7 @@ func link(args []string) error {
 	//
 	//    [1]: https://cs.opensource.google/go/go/+/ad7f736d8f51ea03166b698256385c869968ae3e:src/cmd/link/internal/ld/lib.go;l=1739
 	//    [2]: https://cs.opensource.google/go/go/+/master:src/cmd/link/internal/ld/lib.go;drc=c6531fae589cf3f9475f3567a5beffb4336fe1d6;l=1429?q=linkerFlagSupported&ss=go%2Fgo
-	linkerCleanup, err := absCCLinker(toolArgs)
+	toolArgs, linkerCleanup, err := absCCLinker(toolArgs)
 	if err != nil {
 		return err
 	}

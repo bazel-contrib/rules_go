@@ -205,24 +205,59 @@ func verbFromName(arg0 string) string {
 	return matches[0][1]
 }
 
-// lastExtld returns the index of the argument that names the external linker
-// that go tool link uses, or -1, and what comes before the name in it. The last
-// -extld wins, such as one in gc_linkopts after the one of the C toolchain.
-func lastExtld(args []string) (index int, prefix string) {
-	index = -1
+// expandArgFiles replaces each "@file" argument with the arguments in the file,
+// as go tool link does, see cmd/internal/objabi.
+func expandArgFiles(args []string) ([]string, error) {
+	decode := strings.NewReplacer(`\\`, `\`, `\n`, "\n")
+	var expanded []string
+	for _, arg := range args {
+		file, ok := strings.CutPrefix(arg, "@")
+		if !ok {
+			expanded = append(expanded, arg)
+			continue
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(data), "\r", "")), "\n")
+		for i, line := range lines {
+			lines[i] = decode.Replace(line)
+		}
+		nested, err := expandArgFiles(lines)
+		if err != nil {
+			return nil, err
+		}
+		expanded = append(expanded, nested...)
+	}
+	return expanded, nil
+}
+
+// lastExtld returns the value of the -extld that go tool link uses, which is the
+// last one, such as one in gc_linkopts after the one of the C toolchain.
+func lastExtld(args []string) (value string, found bool) {
 	for i := 0; i < len(args); i++ {
-		name, _, hasValue := strings.Cut(args[i], "=")
+		name, v, hasValue := strings.Cut(args[i], "=")
 		if name != "-extld" && name != "--extld" {
 			continue
 		}
 		if hasValue {
-			index, prefix = i, name+"="
+			value, found = v, true
 		} else if i+1 < len(args) {
 			i++
-			index, prefix = i, ""
+			value, found = args[i], true
 		}
 	}
-	return index, prefix
+	return value, found
+}
+
+// defaultExtld is the linker that go tool link uses if -extld names none.
+func defaultExtld(goos string) string {
+	switch goos {
+	case "darwin", "freebsd", "openbsd":
+		return "clang"
+	}
+	return "gcc"
 }
 
 // splitCompiler splits the value of -extld into the compiler and the arguments
@@ -245,40 +280,44 @@ func splitCompiler(value string) (compiler, rest string) {
 	return value, ""
 }
 
-// absCCLinker sets the target of the `-extld` to a name which `verbFromName`
-// can extract correctly, allowing go tool link to be able to use the `builder cc` wrapper
-func absCCLinker(argList []string) (func(), error) {
-	extldIndex, prefix := lastExtld(argList)
-	var compiler, rest string
-	if extldIndex >= 0 {
-		compiler, rest = splitCompiler(argList[extldIndex][len(prefix):])
+// absCCLinker returns the arguments of go tool link with the target of `-extld`
+// set to a name which `verbFromName` can extract correctly, allowing go tool link
+// to be able to use the `builder cc` wrapper
+func absCCLinker(argList []string) ([]string, func(), error) {
+	expanded, err := expandArgFiles(argList)
+	if err != nil {
+		return nil, nil, err
 	}
-	if compiler == "" {
+	value, found := lastExtld(expanded)
+	if !found {
 		// if we don't find extld just return
 		// a noop cleanup function
-		return func() {}, nil
+		return argList, func() {}, nil
+	}
+	compiler, rest := splitCompiler(value)
+	if compiler == "" {
+		compiler = defaultExtld(os.Getenv("GOOS"))
 	}
 
 	cleanup, buildercc, err := symlinkBuilderCC()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	err = os.Setenv("GO_CC", compiler)
 	if err != nil {
 		cleanup()
-		return nil, err
+		return nil, nil, err
 	}
 
 	err = os.Setenv("GO_CC_ROOT", abs("."))
 	if err != nil {
 		cleanup()
-		return nil, err
+		return nil, nil, err
 	}
 
-	argList[extldIndex] = prefix + buildercc + rest
-
-	return cleanup, nil
+	// The last -extld wins, also over one in an argument file.
+	return append(argList, "-extld", buildercc+rest), cleanup, nil
 }
 
 // absCCCompiler modifies CGO flags to workaround relative paths.
