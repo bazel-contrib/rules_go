@@ -70,6 +70,7 @@ def emit_compilepkg(
         out_lib = None,
         out_export = None,
         out_imports = None,
+        out_godebug_directives = None,
         out_facts = None,
         out_diagnostics = None,
         out_nogo_validation = None,
@@ -144,6 +145,9 @@ def emit_compilepkg(
     compile_args.add("-lo", out_lib)
     compile_args.add("-o", out_export)
     compile_args.add("-imports", out_imports)
+    if out_godebug_directives:
+        outputs.append(out_godebug_directives)
+        compile_args.add("-godebug_directives", out_godebug_directives)
     if out_cgo_export_h:
         compile_args.add("-cgoexport", out_cgo_export_h)
         outputs.append(out_cgo_export_h)

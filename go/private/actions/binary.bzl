@@ -37,7 +37,8 @@ def emit_binary(
         executable = None,
         link_exec_group = None,
         buildinfo_main_package_path = None,
-        buildinfo_module_metadata = None):
+        buildinfo_module_metadata = None,
+        _godebug_directives = None):
     """See go/toolchains.rst#binary for full documentation."""
 
     if name == "" and executable == None:
@@ -71,6 +72,7 @@ def emit_binary(
         version_file = version_file,
         info_file = info_file,
         exec_group = link_exec_group,
+        _godebug_directives = _godebug_directives,
     )
     cgo_dynamic_deps = [
         d

@@ -80,6 +80,7 @@ def _go_test_impl(ctx):
         go,
         ctx.attr,
         testfilter = "exclude",
+        _godebug_directives = True,
     )
     internal_archive = go.archive(go, internal_go_info)
     if internal_archive.data._validation_output:
@@ -101,6 +102,7 @@ def _go_test_impl(ctx):
         name = internal_go_info.name + "_test",
         importpath = internal_go_info.importpath + "_test",
         testfilter = "only",
+        _godebug_directives = True,
     )
     external_go_info, internal_archive = _recompile_external_deps(go, external_go_info, internal_archive, [t.label for t in ctx.attr.embed])
     external_archive = go.archive(go, external_go_info, is_external_pkg = True)
@@ -190,6 +192,12 @@ def _go_test_impl(ctx):
         name = ctx.label.name,
         source = test_go_info,
         test_archives = [internal_archive.data],
+        # Like the go command, apply the //go:debug directives of the package under test and its
+        # test files, then those of the external test files.
+        _godebug_directives = [
+            internal_archive.data._godebug_directives,
+            external_archive.data._godebug_directives,
+        ],
         buildinfo_main_package_path = internal_go_info.importpath + ".test" if internal_go_info.importpath else None,
         buildinfo_module_metadata = getattr(internal_go_info, "_package_metadata", None),
         gc_linkopts = test_gc_linkopts,

@@ -43,7 +43,7 @@ func compilePkg(args []string) error {
 	var deps archiveMultiFlag
 	var importPath, packagePath, packageListPath, coverMode string
 	var outLinkobjPath, outInterfacePath, outImportsPath, cgoExportHPath, cgoGoSrcsPath string
-	var testFilter string
+	var testFilter, godebugDirectivesPath string
 	var gcFlags, asmFlags, cppFlags, cFlags, cxxFlags, objcFlags, objcxxFlags, ldFlags quoteMultiFlag
 	var coverFormat string
 	var pgoprofile string
@@ -72,6 +72,7 @@ func compilePkg(args []string) error {
 	fs.StringVar(&cgoExportHPath, "cgoexport", "", "The _cgo_exports.h file to write")
 	fs.StringVar(&cgoGoSrcsPath, "cgo_go_srcs", "", "The directory to emit cgo-generated Go sources for nogo consumption to")
 	fs.StringVar(&testFilter, "testfilter", "off", "Controls test package filtering")
+	fs.StringVar(&godebugDirectivesPath, "godebug_directives", "", "Path to write the //go:debug directives of the compiled files to, for a main package or a package under test")
 	fs.StringVar(&coverFormat, "cover_format", "", "Emit source file paths in coverage instrumentation suitable for the specified coverage format")
 	fs.Var(&recompileInternalDeps, "recompile_internal_deps", "The import path of the direct dependencies that needs to be recompiled.")
 	fs.StringVar(&pgoprofile, "pgoprofile", "", "The pprof profile to consider for profile guided optimization.")
@@ -106,6 +107,16 @@ func compilePkg(args []string) error {
 	err = applyTestFilter(testFilter, &srcs)
 	if err != nil {
 		return err
+	}
+
+	if godebugDirectivesPath != "" {
+		directives, err := collectGodebugDirectives(srcs.goSrcs)
+		if err != nil {
+			return err
+		}
+		if err := writeGodebugDirectives(godebugDirectivesPath, directives); err != nil {
+			return err
+		}
 	}
 
 	return compileArchive(

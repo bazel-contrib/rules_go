@@ -13,6 +13,7 @@
 # limitations under the License.
 
 load("//go/private:go_mod.bzl", "version_from_go_mod", "version_from_go_work")
+load("//go/private:godebug.bzl", "go_godebug_defaults")
 load("//go/private:nogo.bzl", "DEFAULT_NOGO", "NOGO_DEFAULT_EXCLUDES", "NOGO_DEFAULT_INCLUDES", "go_register_nogo")
 load("//go/private:sdk.bzl", "GOFIPS140_DOC", "detect_host_platform", "fetch_sdks_by_version", "go_download_sdk_rule", "go_host_sdk_rule", "go_multiple_toolchains", "go_wrap_sdk_rule")
 
@@ -208,6 +209,19 @@ def _go_sdk_impl(ctx):
     first_host_compatible_toolchain = None
     host_detected_goos, host_detected_goarch = detect_host_platform(ctx)
     toolchains = []
+
+    # The go command derives the default GODEBUG of a main package from the go.mod or go.work file
+    # of the main module. The root module's from_file tag has a comparable role. The go.mod files of
+    # dependencies only affect which SDK is selected, as with the go command.
+    main_module_file = None
+    for module in ctx.modules:
+        if module.is_root and module.tags.from_file:
+            from_file_tag = module.tags.from_file[0]
+            main_module_file = from_file_tag.go_mod or from_file_tag.go_work
+    go_godebug_defaults(
+        name = "io_bazel_rules_go_godebug",
+        main_module_file = main_module_file,
+    )
 
     all_sdks_by_version = {}
     used_sdks_by_version = {}
