@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -37,20 +38,25 @@ func TestRestoreStdlibRoot(t *testing.T) {
 }
 
 func TestRestoreStdlibRootInResponseFile(t *testing.T) {
-	response := filepath.Join(t.TempDir(), "response")
-	content := `"-L` + stdlibRootPlaceholder + `bin/lib"` + "\n" + `"-pthread"` + "\n"
-	if err := os.WriteFile(response, []byte(content), 0o666); err != nil {
-		t.Fatal(err)
+	// The Go linker writes each argument with %q.
+	content := func(root string) string {
+		return fmt.Sprintf("%q\n%q\n", "-L"+root+"bin/lib", "-pthread")
 	}
-	if err := restoreStdlibRoot([]string{"@" + response}, "bazel-out/cfg/"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(response)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `"-Lbazel-out/cfg/bin/lib"` + "\n" + `"-pthread"` + "\n"; string(got) != want {
-		t.Errorf("got response file %q, want %q", got, want)
+	for _, root := range []string{"bazel-out/cfg/", `bazel-out/cfg-"q"/`} {
+		response := filepath.Join(t.TempDir(), "response")
+		if err := os.WriteFile(response, []byte(content(stdlibRootPlaceholder)), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		if err := restoreStdlibRoot([]string{"@" + response}, root); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := content(root); string(got) != want {
+			t.Errorf("got response file %q, want %q", got, want)
+		}
 	}
 }
 

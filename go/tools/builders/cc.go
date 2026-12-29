@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -53,7 +54,9 @@ func restoreStdlibRoot(args []string, root string) error {
 	if !bytes.Contains(data, []byte(stdlibRootPlaceholder)) {
 		return nil
 	}
-	data = bytes.ReplaceAll(data, []byte(stdlibRootPlaceholder), []byte(root))
+	// The Go linker writes each argument with %q, so root goes inside quotes.
+	quoted := strconv.Quote(root)
+	data = bytes.ReplaceAll(data, []byte(stdlibRootPlaceholder), []byte(quoted[1:len(quoted)-1]))
 	return os.WriteFile(file, data, 0o666)
 }
 
