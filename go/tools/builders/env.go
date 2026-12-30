@@ -35,7 +35,9 @@ var (
 	// cgoEnvVars is the list of all cgo environment variable
 	cgoEnvVars = []string{"CGO_CFLAGS", "CGO_CXXFLAGS", "CGO_CPPFLAGS", "CGO_LDFLAGS"}
 	// cgoAbsEnvFlags are all the flags that need absolute path in cgoEnvVars
-	cgoAbsEnvFlags = []string{"-I", "-L", "-isysroot", "-isystem", "-internal-isystem", "-internal-externc-isystem", "-stdlib++-isystem", "-iquote", "-include", "-imacros", "-gcc-toolchain", "--sysroot", "-resource-dir", "-fsanitize-blacklist", "-fsanitize-ignorelist", "--warning-suppression-mappings", "-idirafter", "-isystem-after", "--include-directory-after "}
+	cgoAbsEnvFlags = append([]string{"-I", "-L", "-isysroot", "-isystem", "-internal-isystem", "-internal-externc-isystem", "-stdlib++-isystem", "-iquote", "-include", "-imacros", "-gcc-toolchain", "--sysroot", "-resource-dir", "-fsanitize-blacklist", "-fsanitize-ignorelist", "--warning-suppression-mappings", "-idirafter", "-isystem-after", "--include-directory-after "}, cgoVFSOverlayFlags...)
+	// cgoVFSOverlayFlags are the flags in cgoAbsEnvFlags that name a Clang VFS overlay
+	cgoVFSOverlayFlags = []string{"-ivfsoverlay", "-vfsoverlay", "/vfsoverlay:"}
 	// cgoAbsPlaceholder is placed in front of flag values that must be absolutized
 	cgoAbsPlaceholder = "__GO_BAZEL_CC_PLACEHOLDER__"
 )
@@ -270,6 +272,18 @@ func absCCCompiler(envNameList []string, argList []string) error {
 			}
 			return cgoAbsPlaceholder + s
 		})
+		// The go command only removes quotes that start an argument, so the
+		// placeholder has to go inside them.
+		transformArgs(splitedEnv, cgoVFSOverlayFlags, func(s string) string {
+			quoted := strings.TrimPrefix(s, cgoAbsPlaceholder)
+			if !strings.HasPrefix(quoted, `"`) && !strings.HasPrefix(quoted, "'") {
+				return s
+			}
+			if filepath.IsAbs(quoted[1:]) {
+				return quoted
+			}
+			return quoted[:1] + cgoAbsPlaceholder + quoted[1:]
+		})
 		if err := os.Setenv(envName, strings.Join(splitedEnv, " ")); err != nil {
 			return err
 		}
@@ -432,17 +446,22 @@ func absArgs(args []string, flags []string) {
 // transformArgs applies fn to strings that appear in args. Only paths that are
 // part of options named by flags are modified.
 func transformArgs(args []string, flags []string, fn func(string) string) {
-	absNext := false
+	// absNext is keyed by forwarding flag, or "" for the driver's own flags. The
+	// value of a forwarded option is the next operand of the same forwarding
+	// flag, and driver flags may come in between.
+	// ex: -Xclang -isystem -Iother/path -Xclang path
+	absNext := map[string]bool{}
 	for i := range args {
-		// When expecting a path argument and we see a forwarding flag, skip over it
-		// and map the next argument instead.
-		// ex: -Xclang -isystem -Xclang path
-		if absNext && (args[i] == "-Xclang" || args[i] == "-Xpreprocessor") {
+		if args[i] == "-Xclang" || args[i] == "-Xpreprocessor" {
 			continue
 		}
-		if absNext {
+		forward := ""
+		if i > 0 && (args[i-1] == "-Xclang" || args[i-1] == "-Xpreprocessor") {
+			forward = args[i-1]
+		}
+		if absNext[forward] {
 			args[i] = fn(args[i])
-			absNext = false
+			absNext[forward] = false
 			continue
 		}
 		for _, f := range flags {
@@ -451,7 +470,7 @@ func transformArgs(args []string, flags []string, fn func(string) string) {
 			}
 			possibleValue := args[i][len(f):]
 			if len(possibleValue) == 0 {
-				absNext = true
+				absNext[forward] = true
 				break
 			}
 			separator := ""
