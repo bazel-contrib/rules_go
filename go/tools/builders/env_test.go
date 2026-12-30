@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -125,6 +126,48 @@ func TestTransformArgs(t *testing.T) {
 			transformArgs(args, tc.flags, upper)
 			if !reflect.DeepEqual(args, tc.expected) {
 				t.Errorf("got %v, want %v", args, tc.expected)
+			}
+		})
+	}
+}
+
+func TestAbsCCCompilerQuotedVFSOverlay(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "absolute",
+			in:   `-ivfsoverlay "/abs/overlay.yaml"`,
+			want: `-ivfsoverlay "/abs/overlay.yaml"`,
+		},
+		{
+			name: "absolute with single quotes and a space",
+			in:   `-Xclang -ivfsoverlay -Xclang '/abs/my overlay.yaml'`,
+			want: `-Xclang -ivfsoverlay -Xclang '/abs/my overlay.yaml'`,
+		},
+		{
+			name: "relative",
+			in:   `-vfsoverlay "relative/overlay.yaml"`,
+			want: `-vfsoverlay "` + cgoAbsPlaceholder + `relative/overlay.yaml"`,
+		},
+		{
+			name: "unquoted relative",
+			in:   `-ivfsoverlay relative/overlay.yaml`,
+			want: `-ivfsoverlay ` + cgoAbsPlaceholder + `relative/overlay.yaml`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CC", "clang")
+			t.Setenv("GO_CC", "")
+			t.Setenv("GO_CC_ROOT", "")
+			t.Setenv("CGO_CPPFLAGS", tc.in)
+			if err := absCCCompiler([]string{"CGO_CPPFLAGS"}, cgoAbsEnvFlags); err != nil {
+				t.Fatal(err)
+			}
+			if got := os.Getenv("CGO_CPPFLAGS"); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
 	}
