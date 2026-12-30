@@ -74,13 +74,13 @@ func TestExpandArgFiles(t *testing.T) {
 	} {
 		dir := t.TempDir()
 		outer, inner := filepath.Join(dir, "outer"), filepath.Join(dir, "inner")
-		if err := os.WriteFile(outer, []byte("-w\n@"+strings.ReplaceAll(inner, `\`, `\\`)+"\n"), 0o666); err != nil {
-			t.Fatal(err)
-		}
 		if err := os.WriteFile(inner, []byte(tc.content), 0o666); err != nil {
 			t.Fatal(err)
 		}
 		for _, gccFormat := range []bool{true, false} {
+			if err := os.WriteFile(outer, []byte("-w\n"+formatArgForResponseFile("@"+inner, gccFormat)), 0o666); err != nil {
+				t.Fatal(err)
+			}
 			want := tc.wantLines
 			if gccFormat {
 				want = tc.want

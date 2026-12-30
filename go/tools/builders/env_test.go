@@ -143,15 +143,15 @@ func TestAbsCCLinker(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		goos, last, compiler, extld string
+		goos, last, compiler, rest string
 	}{
-		{"linux", "-s", "toolchain-cc", "WRAPPER"},
-		{"linux", "-extld=", "gcc", "WRAPPER"},
-		{"darwin", "-extld=", "clang", "WRAPPER"},
-		{"linux", "@" + argFile, "other-cc", "WRAPPER"},
-		{"linux", "-extld=gcc -Wl,-rpath,/home/o'brien/lib", "gcc", "WRAPPER -Wl,-rpath,/home/o'brien/lib"},
+		{"linux", "-s", "toolchain-cc", ""},
+		{"linux", "-extld=", "gcc", ""},
+		{"darwin", "-extld=", "clang", ""},
+		{"linux", "@" + argFile, "other-cc", ""},
+		{"linux", "-extld=gcc -Wl,-rpath,/home/o'brien/lib", "gcc", " -Wl,-rpath,/home/o'brien/lib"},
 		// The Go linker needs no space after a closing quote.
-		{"linux", `-extld="a cc"-m64 "-DA=b c"`, "a cc", `WRAPPER -m64 "-DA=b c"`},
+		{"linux", `-extld="a cc"-m64 "-DA=b c"`, "a cc", ` -m64 "-DA=b c"`},
 	} {
 		t.Setenv("GOOS", tc.goos)
 		t.Setenv("GO_CC", "")
@@ -168,10 +168,9 @@ func TestAbsCCLinker(t *testing.T) {
 			t.Errorf("%s: %q doesn't end with -extld", tc.last, args)
 			continue
 		}
-		before, after, _ := strings.Cut(tc.extld, "WRAPPER")
-		wrapper := strings.TrimSuffix(strings.TrimPrefix(args[4], before), after)
-		if before+wrapper+after != args[4] || verbFromName(strings.TrimSuffix(wrapper, filepath.Ext(wrapper))) != "cc" {
-			t.Errorf("%s: -extld is %q, want %q with the cc wrapper", tc.last, args[4], tc.extld)
+		wrapper, rest := splitCompiler(args[4])
+		if verbFromName(strings.TrimSuffix(wrapper, filepath.Ext(wrapper))) != "cc" || rest != tc.rest {
+			t.Errorf("%s: -extld is %q, want the cc wrapper with %q after it", tc.last, args[4], tc.rest)
 		}
 	}
 }
