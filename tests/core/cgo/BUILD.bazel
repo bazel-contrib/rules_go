@@ -563,11 +563,19 @@ go_bazel_test(
 # Tests that when a go_library with cdeps embeds another go_library with cgo=True,
 # and a go_test embeds the library with cdeps, the cdeps are properly propagated.
 # This was broken in rules_go v0.51.0+ and fixed in this commit.
+cc_library(
+    name = "cdeps_embed_init",
+    srcs = ["cdeps_embed_init.c"],
+    hdrs = ["cdeps_embed.h"],
+    linkstatic = True,
+    alwayslink = True,
+)
+
 go_library(
     name = "cdeps_embed_base",
     srcs = [
-        "cdeps_embed_base.go",
         "cdeps_embed.h",
+        "cdeps_embed_base.go",
     ],
     cgo = True,
     importpath = "github.com/bazelbuild/rules_go/tests/core/cgo/cdeps_embed",
@@ -575,7 +583,7 @@ go_library(
 
 go_library(
     name = "cdeps_embed_with_cdeps",
-    cdeps = [":native_dep"],
+    cdeps = [":cdeps_embed_init"],
     embed = [":cdeps_embed_base"],
     importpath = "github.com/bazelbuild/rules_go/tests/core/cgo/cdeps_embed",
 )
@@ -584,4 +592,13 @@ go_test(
     name = "cdeps_embed_test",
     srcs = ["cdeps_embed_test.go"],
     embed = [":cdeps_embed_with_cdeps"],
+    # Keep the constructor from being discarded, and require the native
+    # dependency only at the final link, not while building the base library.
+    gc_linkopts = [
+        "-linkmode=external",
+        "-extldflags",
+    ] + select({
+        "@platforms//os:osx": ["-Wl,-u,_init_cdeps_embed"],
+        "//conditions:default": ["-Wl,-u,init_cdeps_embed"],
+    }),
 )

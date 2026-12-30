@@ -9,7 +9,9 @@ import "testing"
 // This is a regression test for the issue where cdeps were not being
 // propagated through embed chains in rules_go v0.51.0+.
 func TestCdepsEmbedPropagation(t *testing.T) {
-	// If cdeps are properly propagated, this will link successfully
-	// and call the C function from native_dep.
-	CallNative()
+	// The base cgo library links on its own. Only the cdeps on the
+	// intermediate Go library supply the constructor that sets this value.
+	if !NativeInitialized() {
+		t.Fatal("the embedded library's cdeps constructor did not run")
+	}
 }
