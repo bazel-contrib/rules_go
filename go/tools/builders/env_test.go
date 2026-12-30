@@ -106,6 +106,12 @@ func TestTransformArgs(t *testing.T) {
 			expected: []string{"-Xclang", "-ivfsoverlay", "-Xclang", "RELATIVE/PATH"},
 		},
 		{
+			name:     "driver flags between forwarded operands",
+			args:     []string{"-Xclang", "-ivfsoverlay", "-Isdk/include", "-isystem", "sdk/system", "-Xclang", "relative/path", "-include", "required.h"},
+			flags:    cgoAbsEnvFlags,
+			expected: []string{"-Xclang", "-ivfsoverlay", "-ISDK/INCLUDE", "-isystem", "SDK/SYSTEM", "-Xclang", "RELATIVE/PATH", "-include", "REQUIRED.H"},
+		},
+		{
 			name:     "driver VFS overlay",
 			args:     []string{"-vfsoverlay", "relative/path"},
 			flags:    cgoAbsEnvFlags,
@@ -146,6 +152,11 @@ func TestAbsCCCompilerQuotedVFSOverlay(t *testing.T) {
 			name: "absolute with single quotes and a space",
 			in:   `-Xclang -ivfsoverlay -Xclang '/abs/my overlay.yaml'`,
 			want: `-Xclang -ivfsoverlay -Xclang '/abs/my overlay.yaml'`,
+		},
+		{
+			name: "driver flag before the forwarded path",
+			in:   `-Xclang -ivfsoverlay -Isdk/include -Xclang "/abs/overlay.yaml"`,
+			want: `-Xclang -ivfsoverlay -I` + cgoAbsPlaceholder + `sdk/include -Xclang "/abs/overlay.yaml"`,
 		},
 		{
 			name: "relative",
