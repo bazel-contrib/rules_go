@@ -175,6 +175,46 @@ go_bazel_test(
     srcs = ["non_executable_test.go"],
 )
 
+# The platform only uses constraints from @platforms, as other rule sets do.
+platform(
+    name = "wasi_wasm32",
+    constraint_values = [
+        "@platforms//cpu:wasm32",
+        "@platforms//os:wasi",
+    ],
+)
+
+go_binary(
+    name = "wasm_bin",
+    srcs = ["wasm.go"],
+)
+
+go_cross_binary(
+    name = "wasi_cross",
+    platform = ":wasi_wasm32",
+    target = ":wasm_bin",
+)
+
+go_cross_binary(
+    name = "wasip1_cross",
+    platform = "//go/toolchain:wasip1_wasm",
+    target = ":wasm_bin",
+)
+
+go_test(
+    name = "wasm_test",
+    size = "small",
+    srcs = ["wasm_test.go"],
+    data = [
+        ":wasi_cross",
+        ":wasip1_cross",
+    ],
+    env = {
+        "WASM_BINARIES": "$(rlocationpath :wasi_cross) $(rlocationpath :wasip1_cross)",
+    },
+    deps = ["//go/runfiles"],
+)
+
 no_context_info(
     name = "no_context_info",
 )

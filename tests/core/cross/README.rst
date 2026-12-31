@@ -54,6 +54,13 @@ proto_test
 Tests that a ``go_proto_library`` can be cross-compiled, both with
 ``--platforms`` and with mode attributes.
 
+wasm_test
+---------
+
+Tests that a `go_binary`_ can be built for a platform that is only described by
+the ``wasi`` and ``wasm32`` constraints of ``@platforms``, as well as for the
+``wasip1_wasm`` platform of rules_go.
+
 no_context_info
 ---------------
 

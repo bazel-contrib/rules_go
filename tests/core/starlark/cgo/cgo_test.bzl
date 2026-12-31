@@ -117,6 +117,43 @@ runtime_lib_inputs_test = analysistest.make(
     },
 )
 
+def _wasm_pure_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    actions = [
+        action
+        for action in analysistest.target_actions(env)
+        if action.mnemonic in ["GoCompilePkg", "GoLink"]
+    ]
+    asserts.equals(env, ["GoCompilePkg", "GoLink"], sorted([action.mnemonic for action in actions]))
+    for action in actions:
+        asserts.equals(env, "wasm", action.env["GOARCH"])
+        asserts.equals(env, "0", action.env["CGO_ENABLED"], "{} must not use cgo".format(action.mnemonic))
+    return analysistest.end(env)
+
+wasm_pure_test = analysistest.make(
+    _wasm_pure_test_impl,
+    config_settings = {
+        "//command_line_option:extra_toolchains": str(Label("//tests/core/starlark/cgo:runtime_libs_test_cc_toolchain")),
+        "//command_line_option:platforms": str(Label("//tests/core/starlark/cgo:wasm_platform")),
+    },
+)
+
+def _wasm_explicit_pure_off_test_impl(ctx):
+    env = analysistest.begin(ctx)
+
+    asserts.expect_failure(env, "has pure explicitly set to off, but cgo is disabled for its platform")
+
+    return analysistest.end(env)
+
+wasm_explicit_pure_off_test = analysistest.make(
+    _wasm_explicit_pure_off_test_impl,
+    expect_failure = True,
+    config_settings = {
+        "//command_line_option:extra_toolchains": str(Label("//tests/core/starlark/cgo:runtime_libs_test_cc_toolchain")),
+        "//command_line_option:platforms": str(Label("//tests/core/starlark/cgo:wasm_platform")),
+    },
+)
+
 def cgo_test_suite():
     native.genrule(
         name = "configured_dummy_runtime_lib",
@@ -233,6 +270,22 @@ def cgo_test_suite():
         unexpected_linkopts = ["dummy.a"],
     )
 
+    go_binary(
+        name = "wasm_binary",
+        srcs = ["main.go"],
+        tags = ["manual"],
+    )
+
+    wasm_pure_test(
+        name = "wasm_pure_test",
+        target_under_test = ":wasm_binary",
+    )
+
+    wasm_explicit_pure_off_test(
+        name = "wasm_explicit_pure_off_test",
+        target_under_test = ":cross_impure",
+    )
+
     """Creates the test targets and test suite for cgo.bzl tests."""
     native.test_suite(
         name = "cgo_tests",
@@ -241,5 +294,7 @@ def cgo_test_suite():
             ":missing_cc_toolchain_explicit_pure_off_test",
             ":static_runtime_lib_inputs_test",
             ":stdlib_runtime_lib_inputs_test",
+            ":wasm_explicit_pure_off_test",
+            ":wasm_pure_test",
         ],
     )
