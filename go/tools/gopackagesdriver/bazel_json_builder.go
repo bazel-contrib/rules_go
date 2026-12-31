@@ -96,7 +96,21 @@ func (b *BazelJSONBuilder) localQuery(request string) string {
 		request = fmt.Sprintf("%s:*", request)
 	}
 
-	return fmt.Sprintf(`kind("^(%s) rule$", %s)`, b.getKind(), request)
+	return b.packagesAmong(request)
+}
+
+// packagesAmong selects the libraries, tests and binaries among targets. A
+// binary without sources is left out, as its package is the library it embeds.
+// So is a binary that sets an attribute of go_transition: it builds other
+// variants of its dependencies, which have the same package IDs.
+func (b *BazelJSONBuilder) packagesAmong(targets string) string {
+	binaries := fmt.Sprintf(`let binaries = attr("srcs", ":", kind("^go_binary rule$", %s)) in $binaries`, targets)
+	for _, name := range []string{"goos", "goarch", "linkmode", "msan", "pure", "race"} {
+		binaries += fmt.Sprintf(` except attr("%s", "^(?!auto$)", $binaries)`, name)
+	}
+	binaries += ` except attr("gotags", "^(?!\[\]$)", $binaries)`
+	binaries += ` except attr("pgoprofile", "^(?!.*//go/config:empty$)", $binaries)`
+	return fmt.Sprintf(`(kind("^(%s) rule$", %s) union (%s))`, b.getKind(), targets, binaries)
 }
 
 func (b *BazelJSONBuilder) adjustToRelativePathIfPossible(request string) string {
@@ -122,11 +136,7 @@ func (b *BazelJSONBuilder) packageQuery(importPath string) string {
 		importPath = regexp.QuoteMeta(importPath)
 	}
 
-	return fmt.Sprintf(
-		`kind("^(%s) rule$", attr(importpath, "%s", deps(%s)))`,
-		b.getKind(),
-		importPath,
-		bazelQueryScope)
+	return b.packagesAmong(fmt.Sprintf(`attr(importpath, "%s", deps(%s))`, importPath, bazelQueryScope))
 }
 
 func (b *BazelJSONBuilder) queryFromRequests(requests ...string) string {
