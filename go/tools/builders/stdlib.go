@@ -55,6 +55,15 @@ func stdlib(args []string) error {
 	}
 	output := abs(*out)
 
+	// The rule names the output root with the placeholder, since Bazel can't map
+	// paths in environment variables.
+	for _, env := range os.Environ() {
+		name, value, _ := strings.Cut(env, "=")
+		if strings.Contains(value, stdlibRootPlaceholder) {
+			os.Setenv(name, strings.ReplaceAll(value, stdlibRootPlaceholder, outputRoot(*out)))
+		}
+	}
+
 	// Fail fast if cgo is required but a toolchain is not configured.
 	if os.Getenv("CGO_ENABLED") == "1" && filepath.Base(os.Getenv("CC")) == "vc_installation_error.bat" {
 		return fmt.Errorf(`cgo is required, but a C toolchain has not been configured.

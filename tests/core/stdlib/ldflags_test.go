@@ -108,7 +108,7 @@ func info(t *testing.T, suffix, key string) string {
 
 // build builds the binaries with linker flags that name their output directory
 // and returns them, that directory and the archives of the standard library.
-func build(t *testing.T, suffix string) (map[string][]byte, string, map[string][]byte) {
+func build(t *testing.T, suffix string, flags ...string) (map[string][]byte, string, map[string][]byte) {
 	binDir := info(t, suffix, "bazel-bin")
 	rel, err := filepath.Rel(info(t, suffix, "execution_root"), binDir)
 	if err != nil {
@@ -116,12 +116,12 @@ func build(t *testing.T, suffix string) (map[string][]byte, string, map[string][
 	}
 	rel = filepath.ToSlash(rel)
 
-	args := []string{
+	args := append([]string{
 		"build",
 		"--platform_suffix=" + suffix,
 		"--linkopt=-Wl,-rpath," + rel + "/output_marker",
 		"--linkopt=-Wl,-rpath,vendor_marker",
-	}
+	}, flags...)
 	if runtime.GOOS == "linux" {
 		// The go command doesn't allow the second flag if it checks the two.
 		args = append(args, "--linkopt=-Wl,--build-id", "--linkopt=-Wl,--build-id=sha1")
@@ -165,8 +165,17 @@ func build(t *testing.T, suffix string) (map[string][]byte, string, map[string][
 }
 
 func TestOutputDirLdflags(t *testing.T) {
-	binaries, dir, archives := build(t, "a")
-	_, _, otherArchives := build(t, "b")
+	t.Run("default", func(t *testing.T) {
+		testOutputDirLdflags(t)
+	})
+	t.Run("path_mapping", func(t *testing.T) {
+		testOutputDirLdflags(t, "--experimental_output_paths=strip")
+	})
+}
+
+func testOutputDirLdflags(t *testing.T, flags ...string) {
+	binaries, dir, archives := build(t, "a", flags...)
+	_, _, otherArchives := build(t, "b", flags...)
 
 	if len(archives) != len(otherArchives) {
 		t.Errorf("got %d and %d archives", len(archives), len(otherArchives))

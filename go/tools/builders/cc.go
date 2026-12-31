@@ -17,6 +17,7 @@ const (
 	// such as "bazel-out/k8-fastbuild/", in the linker flags that cgo records in
 	// its archives. C toolchain flags can name files under it, which would make
 	// the archives differ between configurations that are otherwise equal.
+	// Keep in sync with _STDLIB_ROOT_PLACEHOLDER in go/private/actions/stdlib.bzl.
 	stdlibRootPlaceholder = "__GO_BAZEL_STDLIB_ROOT__/"
 	// stdlibRootEnv holds the output root that the cc wrapper puts back.
 	stdlibRootEnv = "GO_CC_STDLIB_ROOT"
