@@ -71,7 +71,8 @@ def _build_stdlib_list_json(go):
         arguments = [args],
         env = _build_env(go),
         toolchain = GO_TOOLCHAIN_LABEL,
-        execution_requirements = _stdlib_execution_requirements(go),
+        # This action doesn't support path mapping: gopackagesdriver reads the
+        # paths in stdlib.pkg.json after the build.
     )
     return out, cache_dir
 
