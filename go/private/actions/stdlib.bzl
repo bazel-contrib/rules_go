@@ -33,6 +33,9 @@ load(
 )
 load("//go/private/actions:utils.bzl", "quote_opts")
 
+# Keep in sync with stdlibRootPlaceholder in go/tools/builders/cc.go.
+_STDLIB_ROOT_PLACEHOLDER = "__GO_BAZEL_STDLIB_ROOT__/"
+
 def emit_stdlib(go):
     """Returns a standard library for the target configuration.
 
@@ -113,6 +116,20 @@ def _build_stdlib(go):
     pkg = go.declare_directory(go, path = "pkg")
     args = go.builder_args(go, "stdlib")
 
+    # Bazel doesn't map paths in the values of environment variables. The builder
+    # replaces the placeholder with the output root of pkg, which is mapped.
+    output_root = "/".join(pkg.path.split("/")[:2]) + "/"
+    env = {
+        name: value.replace(output_root, _STDLIB_ROOT_PLACEHOLDER)
+        for name, value in _build_env(go).items()
+        # builder_args passes it as an argument.
+        if name != "GOROOT"
+    }
+
+    # The archives record the linker flags, so GoLink couldn't tell which other
+    # output root a mapped path stands for.
+    names_other_root = any(["bazel-out/" in value for value in env.values()])
+
     # Use a file rather than pkg.dirname as the latter is just a string and thus
     # not subject to path mapping.
     args.add_all("-out", [pkg], map_each = _dirname, expand_directories = False)
@@ -154,9 +171,9 @@ def _build_stdlib(go):
         mnemonic = "GoStdlib",
         executable = go.toolchain._builder,
         arguments = [args],
-        env = _build_env(go),
+        env = env,
         toolchain = GO_TOOLCHAIN_LABEL,
-        execution_requirements = _stdlib_execution_requirements(go),
+        execution_requirements = {} if names_other_root else SUPPORTS_PATH_MAPPING_REQUIREMENT,
     )
     list_json, cache_dir = _build_stdlib_list_json(go)
     return GoStdLib(

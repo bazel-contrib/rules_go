@@ -114,6 +114,17 @@ go_test(
 )
 
 go_test(
+    name = "cc_test",
+    size = "small",
+    srcs = [
+        "cc.go",
+        "cc_test.go",
+        "env.go",
+        "flags.go",
+    ],
+)
+
+go_test(
     name = "env_test",
     size = "small",
     srcs = [

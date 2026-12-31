@@ -17,7 +17,11 @@ package pathmapping_test
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -41,12 +45,31 @@ go_binary(
     embed = [":hello_lib"],
 )
 
+go_binary(
+    name = "tool",
+    srcs = ["tool.go"],
+)
+
+genrule(
+    name = "tool_output",
+    outs = ["tool_output.txt"],
+    cmd = "$(location :tool) > $@",
+    tools = [":tool"],
+)
+
 -- hello.go --
 package hello
 
 import "fmt"
 
 func Hello() { fmt.Println("hello") }
+
+-- tool.go --
+package main
+
+import _ "os/user"
+
+func main() {}
 `,
 	})
 }
@@ -84,8 +107,81 @@ func TestSdkArgIsPathMapped(t *testing.T) {
 	}
 }
 
+// TestStdlibIsPathMapped checks that the standard library is path mapped with
+// cgo, unless the linker flags name an output directory other than its own.
+func TestStdlibIsPathMapped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the standard library may be built without cgo")
+	}
+	stdlib := "@io_bazel_rules_go//:stdlib"
+	out, ok := flagValue(aqueryArgs(t, "GoStdlib", stdlib), "-out")
+	if !ok {
+		t.Fatal("flag -out not found")
+	}
+	ownRoot := unstrippedConfigSegment.FindString(out)
+
+	mapped := aqueryArgs(t, "GoStdlib", stdlib, "--experimental_output_paths=strip", "--linkopt=-L"+ownRoot+"bin/libs")
+	assertPathMapped(t, mapped, "-out")
+	unmapped := aqueryArgs(t, "GoStdlib", stdlib, "--experimental_output_paths=strip", "--linkopt=-Lbazel-out/other/bin/libs")
+	assertMatchesConfigSegment(t, unmapped, "-out")
+}
+
+// TestStdlibIsSharedWithTools checks that a tool uses the cached standard
+// library of a target. Both are built with the same C flags in the opt mode.
+func TestStdlibIsSharedWithTools(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the standard library may be built without cgo")
+	}
+	if err := bazel_testing.RunBazel("clean"); err != nil {
+		t.Fatal(err)
+	}
+	logFile := filepath.Join(t.TempDir(), "log.json")
+	args := []string{
+		"build",
+		"--compilation_mode=opt",
+		"--experimental_output_paths=strip",
+		"--disk_cache=" + t.TempDir(),
+		"--execution_log_json_file=" + logFile,
+	}
+	if hits := stdlibCacheHits(t, logFile, append(args, "//:tool")); !slices.Equal(hits, []bool{false}) {
+		t.Fatalf("got cache hits %v for the target, want one miss", hits)
+	}
+	if hits := stdlibCacheHits(t, logFile, append(args, "//:tool_output")); !slices.Equal(hits, []bool{true}) {
+		t.Errorf("got cache hits %v for the tool, want one hit", hits)
+	}
+}
+
+// stdlibCacheHits runs bazel and returns whether each GoStdlib action came from
+// the cache.
+func stdlibCacheHits(t *testing.T, logFile string, args []string) []bool {
+	t.Helper()
+	if err := bazel_testing.RunBazel(args...); err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.Open(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	var hits []bool
+	for decoder := json.NewDecoder(log); ; {
+		var spawn struct {
+			Mnemonic string `json:"mnemonic"`
+			CacheHit bool   `json:"cacheHit"`
+		}
+		if err := decoder.Decode(&spawn); err == io.EOF {
+			return hits
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if spawn.Mnemonic == "GoStdlib" {
+			hits = append(hits, spawn.CacheHit)
+		}
+	}
+}
+
 // aqueryArgs runs bazel aquery --output=jsonproto and returns the arguments
-// of the (single) matching action.
+// of the (single) matching action that isn't in the exec configuration.
 func aqueryArgs(t *testing.T, mnemonic, target string, extraFlags ...string) []string {
 	t.Helper()
 	cmd := []string{
@@ -102,16 +198,31 @@ func aqueryArgs(t *testing.T, mnemonic, target string, extraFlags ...string) []s
 	}
 	var parsed struct {
 		Actions []struct {
-			Arguments []string `json:"arguments"`
+			Arguments       []string `json:"arguments"`
+			ConfigurationID int      `json:"configurationId"`
 		} `json:"actions"`
+		Configurations []struct {
+			ID     int  `json:"id"`
+			IsTool bool `json:"isTool"`
+		} `json:"configuration"`
 	}
 	if err := json.Unmarshal(out, &parsed); err != nil {
 		t.Fatalf("failed to decode aquery output: %v\n%s", err, out)
 	}
-	if len(parsed.Actions) != 1 {
-		t.Fatalf("expected 1 %s action for %s, got %d", mnemonic, target, len(parsed.Actions))
+	isTool := map[int]bool{}
+	for _, c := range parsed.Configurations {
+		isTool[c.ID] = c.IsTool
 	}
-	return parsed.Actions[0].Arguments
+	var matching [][]string
+	for _, action := range parsed.Actions {
+		if !isTool[action.ConfigurationID] {
+			matching = append(matching, action.Arguments)
+		}
+	}
+	if len(matching) != 1 {
+		t.Fatalf("expected 1 %s action for %s, got %d", mnemonic, target, len(matching))
+	}
+	return matching[0]
 }
 
 // assertPathMapped verifies that the value following the given flag does not
