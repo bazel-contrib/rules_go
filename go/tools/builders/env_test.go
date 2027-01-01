@@ -3,6 +3,9 @@
 package main
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -132,5 +135,31 @@ func TestEncodeResponseFileArg(t *testing.T) {
 				t.Fatalf("encodeResponseFileArg(%q) = %q; want %q", tc.arg, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRunAndLogCommandResponseFileErrorRunsDeferredCleanup(t *testing.T) {
+	dir := t.TempDir()
+	importcfg := filepath.Join(dir, "importcfg")
+	if err := os.WriteFile(importcfg, []byte("packagefile example=example.a\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	// Point TMPDIR at a regular file so creating the response file fails.
+	notADir := filepath.Join(dir, "not-a-dir")
+	if err := os.WriteFile(notADir, nil, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", notADir)
+
+	err := func() error {
+		defer os.Remove(importcfg)
+		cmd := exec.Command("link", strings.Repeat("x", 31<<10))
+		return runAndLogCommand(cmd, false)
+	}()
+	if err == nil {
+		t.Fatal("runAndLogCommand succeeded, want response file error")
+	}
+	if _, err := os.Stat(importcfg); !os.IsNotExist(err) {
+		t.Errorf("importcfg still exists after response file error (stat err = %v); deferred cleanup did not run", err)
 	}
 }
