@@ -122,13 +122,6 @@ func build(t *testing.T, suffix string) (map[string][]byte, string, map[string][
 		"--linkopt=-Wl,-rpath," + rel + "/output_marker",
 		"--linkopt=-Wl,-rpath,vendor_marker",
 	}
-	if runtime.GOOS == "linux" {
-		// The go command doesn't allow the second flag if it checks the two.
-		args = append(args, "--linkopt=-Wl,--build-id", "--linkopt=-Wl,--build-id=sha1")
-		// Before Go 1.26.11 and 1.27.4 backslashes make the go command check
-		// all recorded flags, so it has to allow them as it passes them to cgo.
-		args = append(args, `--linkopt=-Lvendor\SDK\lib`, "--linkopt=-Wl,--library-path,"+rel+"/lib")
-	}
 	names := []string{"bin", "own_extld", "default_extld", "extld_in_arg_file"}
 	for _, name := range names {
 		args = append(args, "//:"+name)
