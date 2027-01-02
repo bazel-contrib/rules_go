@@ -91,7 +91,7 @@ go_library(
 
 go_library(
     name = "has_errors",
-    srcs = ["has_errors.go"],
+    srcs = ["has_errors.go", "suppression.s"],
     importpath = "haserrors",
     deps = [":dep"],
 )
@@ -152,6 +152,12 @@ go_library(
     tags = ["no-nogo"],
 )
 
+-- suppression.s --
+//nolint:foofuncname // The first line models an intentional exception.
+// First diagnostic location.
+// Second diagnostic location.
+#define NOGO_FIXTURE 1 //nolint:foofuncname
+
 -- fixture.s --
 // Assembly input for the no_errors package.
 
@@ -169,6 +175,7 @@ package importfmt
 import (
 	"fmt"
 	"go/ast"
+	"os"
 	"path/filepath"
 
 	"golang.org/x/tools/go/analysis"
@@ -186,6 +193,21 @@ func run(pass *analysis.Pass) (interface{}, error) {
 	if pass.Pkg.Path() == "noerrors" && (len(pass.OtherFiles) != 1 || filepath.Base(pass.OtherFiles[0]) != "fixture.s") {
 		return nil, fmt.Errorf("OtherFiles = %v, want fixture.s only", pass.OtherFiles)
 	}
+	for _, filename := range pass.OtherFiles {
+		if filepath.Base(filename) != "suppression.s" {
+			continue
+		}
+		content, err := os.ReadFile(filename)
+		if err != nil {
+			return nil, err
+		}
+		f := pass.Fset.AddFile(filename, -1, len(content))
+		f.SetLinesForContent(content)
+		pass.Reportf(f.LineStart(2), "intentional assembly exception")
+		pass.Reportf(f.LineStart(3), "unsuppressed assembly violation")
+		pass.Reportf(f.LineStart(4), "trailing assembly exception")
+	}
+
 	for _, f := range pass.Files {
 		// TODO(samueltan): use package inspector once the latest golang.org/x/tools
 		// changes are pulled into this branch  (see #1755).
@@ -548,7 +570,9 @@ func Test(t *testing.T) {
 				`has_errors.go:.*package fmt must not be imported \(importfmt\)`,
 				`has_errors.go:.*function must not be named Foo \(foofuncname\)`,
 				`has_errors.go:.*function D is not visible in this package \(visibility\)`,
+				`suppression.s:3:.*unsuppressed assembly violation \(foofuncname\)`,
 			},
+			excludes: []string{`intentional assembly exception`, `trailing assembly exception`},
 		}, {
 			desc:        "default_config_linedirective",
 			target:      "//:has_errors_linedirective",
