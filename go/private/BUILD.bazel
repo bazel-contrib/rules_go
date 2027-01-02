@@ -57,6 +57,7 @@ bzl_library(
     ],
     deps = [
         ":common",
+        ":godebug",
         ":mode",
         ":providers",
         "//go/platform:apple",
@@ -110,6 +111,7 @@ bzl_library(
     # Don't list dependency on @bazel_tools//tools/build_defs/repo:http.bzl
     deps = [
         ":common",
+        ":godebug",
         ":nogo",
         "//go/private/skylib/lib:versions",
         "//proto:gogo",
@@ -132,6 +134,12 @@ bzl_library(
 bzl_library(
     name = "common",
     srcs = ["common.bzl"],
+    visibility = ["//go:__subpackages__"],
+)
+
+bzl_library(
+    name = "godebug",
+    srcs = ["godebug.bzl"],
     visibility = ["//go:__subpackages__"],
 )
 

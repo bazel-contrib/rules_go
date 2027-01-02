@@ -105,6 +105,29 @@ go_test(
 )
 
 go_test(
+    name = "godebug_test",
+    size = "small",
+    srcs = [
+        "env.go",
+        "filter.go",
+        "flags.go",
+        "godebug.go",
+        "godebug_test.go",
+        "read.go",
+    ],
+    data = [
+        "@go_default_sdk//:files",
+        "@go_default_sdk//:host_compatible_root_file",
+    ],
+    rundir = ".",
+    x_defs = {
+        # The SDK's directory in the runfiles tree is its canonical repository
+        # name, which isn't known statically.
+        "goSDKRootFileRlocationPath": "$(rlocationpath @go_default_sdk//:host_compatible_root_file)",
+    },
+)
+
+go_test(
     name = "nolint_test",
     size = "small",
     srcs = [
@@ -170,6 +193,7 @@ filegroup(
         "flags.go",
         "generate_nogo_main.go",
         "generate_test_main.go",
+        "godebug.go",
         "importcfg.go",
         "link.go",
         "nogo.go",

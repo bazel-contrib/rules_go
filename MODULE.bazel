@@ -47,7 +47,8 @@ use_repo(
     "go_default_sdk",
     "go_host_compatible_sdk_label",
     "go_toolchains",
-    # This name is ugly on purpose to avoid a conflict with a user-named SDK.
+    # These names are ugly on purpose to avoid a conflict with a user-named SDK.
+    "io_bazel_rules_go_godebug",
     "io_bazel_rules_nogo",
 )
 
