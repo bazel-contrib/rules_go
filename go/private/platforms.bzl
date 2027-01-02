@@ -26,6 +26,7 @@ BAZEL_GOOS_CONSTRAINTS = {
     "netbsd": "@platforms//os:netbsd",
     "openbsd": "@platforms//os:openbsd",
     "qnx": "@platforms//os:qnx",
+    "wasip1": "@platforms//os:wasi",
     "windows": "@platforms//os:windows",
 }
 
@@ -39,6 +40,7 @@ BAZEL_GOARCH_CONSTRAINTS = {
     "s390x": "@platforms//cpu:s390x",
     "riscv64": "@platforms//cpu:riscv64",
     "loong64": "@platforms//cpu:loongarch64",
+    "wasm": "@platforms//cpu:wasm32",
 }
 
 GOOS_GOARCH = (
