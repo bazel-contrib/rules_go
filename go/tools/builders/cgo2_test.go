@@ -17,7 +17,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -33,6 +35,14 @@ func TestMain(m *testing.M) {
 		}
 		fmt.Fprintln(os.Stderr, os.Getenv("RULES_GO_TEST_C_COMPILER_DIAGNOSTIC"))
 		os.Exit(1)
+	}
+	if src, ok := os.LookupEnv("RULES_GO_TEST_CGO_GOTYPES"); ok {
+		// cgo -srcdir <dir> -objdir <dir> ...
+		if err := os.WriteFile(filepath.Join(os.Args[4], "_cgo_gotypes.go"), []byte(src), 0666); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
@@ -108,5 +118,85 @@ func TestCCompilerSupportsFlag(t *testing.T) {
 				t.Errorf("cCompilerSupportsFlag() = %t, want %t", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestQuoteLdFlags(t *testing.T) {
+	for _, tc := range []struct {
+		flags []string
+		want  string
+	}{
+		{[]string{"-lm", "-Wl,-rpath,$ORIGIN/lib"}, `"-lm" "-Wl,-rpath,$ORIGIN/lib"`},
+		{[]string{"-Wl,-rpath,/opt/local libs", "-lm"}, `"-Wl,-rpath,/opt/local libs" "-lm"`},
+		{[]string{"-Wl,-rpath,/opt/tab\tlibs"}, "\"-Wl,-rpath,/opt/tab\tlibs\""},
+		{[]string{`-Wl,--export-dynamic-symbol,plugin\.*`}, `"-Wl,--export-dynamic-symbol,plugin\\.*"`},
+		{[]string{`-Wl,-rpath,/opt/it's "my" libs`}, `"-Wl,-rpath,/opt/it's \"my\" libs"`},
+	} {
+		if got := quoteLdFlags(tc.flags); got != tc.want {
+			t.Errorf("quoteLdFlags(%q) = %s, want %s", tc.flags, got, tc.want)
+		}
+	}
+}
+
+func TestFormatLdFlagsFileContent(t *testing.T) {
+	want := `"a\\\\b\\"c"`
+	if gccFormat, err := onVersionOrHigher(27); err != nil {
+		t.Fatal(err)
+	} else if gccFormat {
+		want = `"\"a\\\\b\\\"c\""` + "\n"
+	}
+	if got := formatLdFlagsFileContent(`"a\\b\"c"`); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestCompilerUnquotesLdFlags(t *testing.T) {
+	for version, want := range map[string]bool{
+		"go1.22.12":                          false,
+		"go1.25.14":                          false,
+		"go1.26.10":                          false,
+		"go1.26.11":                          true,
+		"go1.27rc1":                          false,
+		"go1.27.3 X:nocoverageredesign":      false,
+		"go1.27.4":                           true,
+		"devel go1.28-0f3a7ffe1d Tue Nov 10": true,
+	} {
+		if got, err := compilerUnquotesLdFlags(version); err != nil || got != want {
+			t.Errorf("compilerUnquotesLdFlags(%q) = %v, %v, want %v", version, got, err, want)
+		}
+	}
+}
+
+func TestGenerateCgoSourcesUnescapesLdFlagDirectives(t *testing.T) {
+	const cgoOutput = `//go:cgo_ldflag "plugin\\.*"` + "\n" + `var s = "a\\b"` + "\n"
+	t.Setenv("RULES_GO_TEST_CGO_GOTYPES", cgoOutput)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	goenv := &env{sdk: t.TempDir()}
+	cgo := goenv.goTool("cgo")[0]
+	if err := os.MkdirAll(filepath.Dir(cgo), 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyOrLinkFile(exe, cgo); err != nil {
+		t.Fatal(err)
+	}
+	gen, err := generateCgoSources(goenv, t.TempDir(), "cgo", []string{"lib.go"}, nil, nil, nil, nil, nil, "example.com/lib", nil, nil, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(gen.genGoSrcs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := cgoOutput
+	if unquotes, err := compilerUnquotesLdFlags(runtime.Version()); err != nil {
+		t.Fatal(err)
+	} else if !unquotes {
+		want = strings.Replace(cgoOutput, `\\`, `\`, 1)
+	}
+	if string(got) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
