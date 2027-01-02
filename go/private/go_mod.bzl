@@ -136,8 +136,15 @@ def _tokenize_line(line, path, line_no):
             return tokens, r[len("//"):].strip()
 
         else:
-            token, _, r = r.partition(" ")
-            tokens.append(token)
+            # Like the go command, end an identifier at any whitespace or at the start of a
+            # comment.
+            end = len(r)
+            for i in range(len(r)):
+                if r[i].isspace() or r[i:i + 2] == "//":
+                    end = i
+                    break
+            tokens.append(r[:end])
+            r = r[end:]
 
     return tokens, None
 

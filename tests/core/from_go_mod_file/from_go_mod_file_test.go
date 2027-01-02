@@ -106,6 +106,22 @@ require (
 			want: "go1.20",
 		},
 		{
+			desc:   "tab after go",
+			go_mod: "module test\n\ngo\t1.20\n",
+			want:   "go1.20",
+		},
+		{
+			desc: "comment adjacent to toolchain",
+			go_mod: `
+module test
+
+go 1.23.0
+
+toolchain go1.24.1// pinned for the test
+`,
+			want: "go1.24.1",
+		},
+		{
 			desc: "missing go",
 			go_mod: `
 module test
