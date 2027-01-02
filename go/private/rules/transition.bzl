@@ -17,6 +17,10 @@ load(
     "paths",
 )
 load(
+    "@io_bazel_rules_nogo//:scope.bzl",
+    NOGO_CONFIGURED = "CONFIGURED",
+)
+load(
     "//go/private:mode.bzl",
     "LINKMODES",
 )
@@ -235,8 +239,10 @@ def _go_tool_transition_impl(settings, _attr):
         new_settings[key] = _setting_before_go_transition(settings, key)
 
     # Keeps nogo from running on nogo's own dependencies, which would be a
-    # dependency cycle.
-    new_settings["//go/private:bootstrap_nogo"] = True
+    # dependency cycle. Without a registered nogo there is no cycle to break,
+    # and leaving the setting at its default lets Go tools share the plain exec
+    # configuration, and everything resolved in it, e.g. the C++ toolchain.
+    new_settings["//go/private:bootstrap_nogo"] = NOGO_CONFIGURED
     return new_settings
 
 go_tool_transition = transition(

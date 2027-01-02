@@ -172,8 +172,8 @@ bzl_library(
     ],
 )
 
-# Usually false. go_tool_transition sets this to true when building nogo and
-# other Go tools.
+# Usually false. When a nogo is registered, go_tool_transition sets this to true
+# when building nogo and other Go tools.
 bool_setting(
     name = "bootstrap_nogo",
     build_setting_default = False,
