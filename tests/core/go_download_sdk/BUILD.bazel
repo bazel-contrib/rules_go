@@ -19,5 +19,8 @@ sh_test(
     srcs = ["binary_wrapper_test.sh"],
     args = ["$(rootpath //go/private/rules:binary_wrapper.sh)"],
     data = ["//go/private/rules:binary_wrapper.sh"],
-    target_compatible_with = ["@platforms//os:linux"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
 )
