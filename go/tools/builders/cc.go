@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
 )
@@ -32,31 +31,22 @@ func outputRoot(path string) string {
 	return segments[0] + "/" + segments[1] + "/"
 }
 
-// restoreStdlibRoot puts root back in place of stdlibRootPlaceholder in the
-// arguments of the C compiler. If they are too long, the Go linker writes all of
-// them to a response file and passes only that.
+// restoreStdlibRoot replaces stdlibRootPlaceholder with root in the arguments of
+// the C compiler. If there are too many, the Go linker passes all of them in a
+// response file.
 func restoreStdlibRoot(args []string, root string) error {
 	for i, arg := range args {
 		args[i] = strings.ReplaceAll(arg, stdlibRootPlaceholder, root)
 	}
-	// An "@" elsewhere, such as in "-rpath @loader_path", names no file.
-	if len(args) != 1 {
+	if len(args) != 1 || !strings.HasPrefix(args[0], "@") {
 		return nil
 	}
-	file, ok := strings.CutPrefix(args[0], "@")
-	if !ok {
-		return nil
-	}
+	file := args[0][1:]
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
-	if !bytes.Contains(data, []byte(stdlibRootPlaceholder)) {
-		return nil
-	}
-	// The Go linker writes each argument with %q, so root goes inside quotes.
-	quoted := strconv.Quote(root)
-	data = bytes.ReplaceAll(data, []byte(stdlibRootPlaceholder), []byte(quoted[1:len(quoted)-1]))
+	data = bytes.ReplaceAll(data, []byte(stdlibRootPlaceholder), []byte(root))
 	return os.WriteFile(file, data, 0o666)
 }
 
@@ -99,11 +89,6 @@ func cc(args []string) error {
 		cmd.Stderr = os.Stderr
 		return cmd.Run()
 	} else {
-		// A -extld in gc_linkopts can be the name of a program in PATH.
-		path, err := exec.LookPath(normalized[0])
-		if err != nil {
-			return err
-		}
-		return syscall.Exec(path, normalized, os.Environ())
+		return syscall.Exec(normalized[0], normalized, os.Environ())
 	}
 }

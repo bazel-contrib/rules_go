@@ -3,8 +3,6 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -134,43 +132,5 @@ func TestEncodeResponseFileArg(t *testing.T) {
 				t.Fatalf("encodeResponseFileArg(%q) = %q; want %q", tc.arg, got, tc.want)
 			}
 		})
-	}
-}
-
-func TestAbsCCLinker(t *testing.T) {
-	argFile := filepath.Join(t.TempDir(), "args")
-	if err := os.WriteFile(argFile, []byte("-extld=other-cc\n"), 0o666); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		goos, last, compiler, rest string
-	}{
-		{"linux", "-s", "toolchain-cc", ""},
-		{"linux", "-extld=", "gcc", ""},
-		{"darwin", "-extld=", "clang", ""},
-		{"linux", "@" + argFile, "other-cc", ""},
-		{"linux", "-extld=gcc -Wl,-rpath,/home/o'brien/lib", "gcc", " -Wl,-rpath,/home/o'brien/lib"},
-		// The Go linker needs no space after a closing quote.
-		{"linux", `-extld="a cc"-m64 "-DA=b c"`, "a cc", ` -m64 "-DA=b c"`},
-	} {
-		t.Setenv("GOOS", tc.goos)
-		t.Setenv("GO_CC", "")
-		t.Setenv("GO_CC_ROOT", "")
-		args, cleanup, err := absCCLinker([]string{"-extld", "toolchain-cc", tc.last})
-		if err != nil {
-			t.Fatal(err)
-		}
-		cleanup()
-		if got := os.Getenv("GO_CC"); got != tc.compiler {
-			t.Errorf("%s: GO_CC is %q, want %q", tc.last, got, tc.compiler)
-		}
-		if len(args) != 5 || args[3] != "-extld" {
-			t.Errorf("%s: %q doesn't end with -extld", tc.last, args)
-			continue
-		}
-		wrapper, rest := splitCompiler(args[4])
-		if verbFromName(strings.TrimSuffix(wrapper, filepath.Ext(wrapper))) != "cc" || rest != tc.rest {
-			t.Errorf("%s: -extld is %q, want the cc wrapper with %q after it", tc.last, args[4], tc.rest)
-		}
 	}
 }

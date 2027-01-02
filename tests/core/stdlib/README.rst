@@ -18,4 +18,4 @@ ldflags_test
 Checks that the archives of the standard library don't differ between
 configurations that only differ in the name of the output directory, if the
 linker flags of the C toolchain name it. The archives record these flags with a
-placeholder, and binaries are linked with all of them in their order.
+placeholder, which is replaced when linking a binary.
