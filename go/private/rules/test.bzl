@@ -102,7 +102,7 @@ def _go_test_impl(ctx):
         importpath = internal_go_info.importpath + "_test",
         testfilter = "only",
     )
-    external_go_info, internal_archive = _recompile_external_deps(go, external_go_info, internal_archive, [t.label for t in ctx.attr.embed])
+    external_go_info, internal_archive = _recompile_external_deps(go, external_go_info, internal_archive, [t[GoInfo] for t in ctx.attr.embed])
     external_archive = go.archive(go, external_go_info, is_external_pkg = True)
     if external_archive.data._validation_output:
         validation_outputs.append(external_archive.data._validation_output)
@@ -545,7 +545,7 @@ _go_test_kwargs = {
 
 go_test = go_rule(**_go_test_kwargs)
 
-def _recompile_external_deps(go, external_go_info, internal_archive, library_labels):
+def _recompile_external_deps(go, external_go_info, internal_archive, libraries):
     """Recompiles some archives in order to split internal and external tests.
 
     go_test, like 'go test', splits tests into two separate archives: an
@@ -570,7 +570,7 @@ def _recompile_external_deps(go, external_go_info, internal_archive, library_lab
         go: go object returned by go_context.
         external_go_info: GoInfo for the external archive.
         internal_archive: GoArchive for the internal archive.
-        library_labels: labels for embedded libraries under test.
+        libraries: GoInfos of embedded libraries under test.
 
     Returns:
         external_source: recompiled GoInfo for the external archive. If no
@@ -581,15 +581,21 @@ def _recompile_external_deps(go, external_go_info, internal_archive, library_lab
 
     # If no libraries are embedded in the internal archive, then nothing needs
     # to be recompiled.
-    if not library_labels:
+    if not libraries:
         return external_go_info, internal_archive
 
     # Build a map from labels to GoArchiveData.
     # If none of the librares embedded in the internal archive are in the
-    # dependency graph, then nothing needs to be recompiled.
+    # dependency graph, then nothing needs to be recompiled. A copy with another
+    # importmap is a different package and can be linked alongside.
     arc_data_list = depset(transitive = [archive.transitive for archive in external_go_info.deps]).to_list()
     label_to_arc_data = {a.label: a for a in arc_data_list}
-    if all([l not in label_to_arc_data for l in library_labels]):
+    library_labels = [
+        lib.label
+        for lib in libraries
+        if lib.label in label_to_arc_data and label_to_arc_data[lib.label].importmap == lib.importmap
+    ]
+    if not library_labels:
         return external_go_info, internal_archive
 
     # Build a depth-first post-order list of dependencies starting with the

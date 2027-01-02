@@ -122,6 +122,20 @@ indirect_import/slash_test
 Like `indirect_import_other_test`_, but with a ``/`` in the test name, which
 becomes part of the recompiled archive's file name.
 
+indirect_import_forwarded_test
+------------------------------
+
+Like `indirect_import_test`_, but embeds a target that forwards the ``GoInfo``
+of the library under test. The other package must still be compiled against the
+internal test package.
+
+indirect_import_importmap_test
+------------------------------
+
+Like `indirect_import_forwarded_test`_, but the forwarded ``GoInfo`` has another
+``importmap``. The embedded library is then a separate package, so the other
+package must not be compiled against it.
+
 testmain_without_exit
 ---------------------
 

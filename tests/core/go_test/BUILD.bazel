@@ -1,5 +1,6 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 load("@io_bazel_rules_go//go/tools/bazel_testing:def.bzl", "go_bazel_test")
+load(":forward.bzl", "forward_go_library")
 
 test_suite(
     name = "go_test",
@@ -197,6 +198,34 @@ go_test(
     ],
     embed = [":indirect_import_lib"],
     deps = [":indirect_import_dep"],
+)
+
+go_test(
+    name = "indirect_import_forwarded_test",
+    srcs = [
+        "indirect_import_i_test.go",
+        "indirect_import_x_test.go",
+    ],
+    embed = [":indirect_import_lib_forwarded"],
+    deps = [":indirect_import_dep"],
+)
+
+forward_go_library(
+    name = "indirect_import_lib_forwarded",
+    library = ":indirect_import_lib",
+)
+
+go_test(
+    name = "indirect_import_importmap_test",
+    srcs = ["indirect_import_importmap_test.go"],
+    embed = [":indirect_import_lib_isolated"],
+    deps = [":indirect_import_dep"],
+)
+
+forward_go_library(
+    name = "indirect_import_lib_isolated",
+    importmap = "isolated/indirect_import",
+    library = ":indirect_import_lib",
 )
 
 go_library(
