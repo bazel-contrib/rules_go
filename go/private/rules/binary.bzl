@@ -12,13 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load(
     "//go/private:common.bzl",
     "GO_TOOLCHAIN",
-    "SUPPORTS_PATH_MAPPING_REQUIREMENT",
     "asm_exts",
     "cgo_exts",
     "go_exts",
@@ -584,103 +582,54 @@ def _go_tool_binary_impl(ctx):
         name += ".exe"
 
     out = ctx.actions.declare_file(name)
+
+    # Go rejects a relative GOCACHE, but accepts a default cache in a relative home.
+    home = out.root.path + "-tmp" + out.path.removeprefix(out.root.path)
+
+    # GOENV=off wouldn't override the SDK's go.env.
+    goenv = ctx.actions.declare_file(name + ".goenv")
+    ctx.actions.write(goenv, "GOCACHE=\nGOCACHEPROG=\n")
+
+    env = {
+        "GOMAXPROCS": str(_GO_TOOL_BINARY_PROCS),
+        "GOTOOLCHAIN": "local",
+        "GO111MODULE": "off",
+        "GOENV": goenv.path,
+        "GOEXPERIMENT": sdk.experiments,
+        "LD_FLAGS": ctx.attr.ldflags,
+        "GOCACHE": "",
+        "GOCACHEPROG": "",
+        "XDG_CACHE_HOME": "",
+        "GOFIPS140": "off",
+        "GOTMPDIR": out.dirname,
+    }
     if sdk.goos == "windows":
-        # Using pre-declared directory for temporary output as there is no safe
-        # way under Windows to create unique temporary dir.
-        gotmp = ctx.actions.declare_directory("gotmp")
-        cmd = """@echo off
-set GOMAXPROCS={gomaxprocs}
-set GOCACHE=%cd%\\{gotmp}\\gocache
-set GOPATH=%cd%"\\{gotmp}\\gopath
-set GOTOOLCHAIN=local
-set GO111MODULE=off
-set GOTELEMETRY=off
-set GOENV=off
-set GOEXPERIMENT={goexperiment}
-{go} build -trimpath -ldflags \"-buildid='' {ldflags}\" -o {out_pack} cmd/pack
-if %ERRORLEVEL% EQU 0 (
-  {go} build -trimpath -ldflags \"-buildid='' {ldflags}\" -o {out_covdata} cmd/covdata
-)
-if %ERRORLEVEL% EQU 0 (
-  {go} build -trimpath -ldflags \"-buildid='' {ldflags}\" -o {out} {srcs}
-)
-set GO_EXIT_CODE=%ERRORLEVEL%
-RMDIR /S /Q "{gotmp}"
-MKDIR "{gotmp}"
-exit /b %GO_EXIT_CODE%
-""".format(
-            gotmp = gotmp.path.replace("/", "\\"),
-            go = sdk.go.path.replace("/", "\\"),
-            goexperiment = sdk.experiments,
-            gomaxprocs = _GO_TOOL_BINARY_PROCS,
-            out = out.path,
-            out_pack = ctx.outputs.out_pack.path,
-            out_covdata = ctx.outputs.out_covdata.path,
-            srcs = " ".join([f.path for f in ctx.files.srcs]),
-            ldflags = ctx.attr.ldflags,
-        )
-        bat = ctx.actions.declare_file(name + ".bat")
-        ctx.actions.write(
-            output = bat,
-            content = cmd,
-        )
-        ctx.actions.run(
-            executable = bat,
-            tools = depset(
-                ctx.files.srcs + [sdk.go],
-                transitive = [sdk.headers, sdk.srcs, sdk.tools],
-            ),
-            toolchain = None,
-            outputs = [out, ctx.outputs.out_pack, ctx.outputs.out_covdata, gotmp],
-            mnemonic = "GoToolchainBinaryBuild",
-            resource_set = _go_tool_binary_resources,
-        )
+        env["LocalAppData"] = home
     else:
-        # Pass (potentially) generated files in via args to support path mapping.
-        args = ctx.actions.args()
-        args.add(ctx.outputs.out_pack)
-        args.add(ctx.outputs.out_covdata)
-        args.add(out)
-        args.add_all(ctx.files.srcs)
+        env["HOME"] = home
 
-        setting = ctx.attr._use_sh_toolchain_for_bootstrap_process_wrapper[BuildSettingInfo].value
-        sh_toolchain = ctx.toolchains["@bazel_tools//tools/sh:toolchain_type"]
-        binary_wrapper = ctx.file._binary_wrapper
-        if setting and sh_toolchain:
-            binary_wrapper = ctx.actions.declare_file(name + "_binary_wrapper.sh")
-            ctx.actions.expand_template(
-                template = ctx.file._binary_wrapper,
-                output = binary_wrapper,
-                is_executable = True,
-                substitutions = {
-                    "#!/usr/bin/env bash": "#!{}".format(sh_toolchain.path),
-                },
-            )
+        # GOTELEMETRY=off is ignored and would leave files in the SDK.
+        env["TEST_TELEMETRY_DIR"] = "/dev/null"
 
-        ctx.actions.run(
-            executable = binary_wrapper,
-            arguments = [args],
-            tools = [sdk.go],
-            env = {
-                "GOMAXPROCS": str(_GO_TOOL_BINARY_PROCS),
-                "GOTOOLCHAIN": "local",
-                "GO111MODULE": "off",
-                "GOTELEMETRY": "off",
-                "GOENV": "off",
-                "GOEXPERIMENT": sdk.experiments,
-                "GO_BINARY": sdk.go.path,
-                "LD_FLAGS": ctx.attr.ldflags,
-            },
-            inputs = depset(
-                ctx.files.srcs,
-                transitive = [sdk.headers, sdk.srcs, sdk.libs, sdk.tools],
-            ),
-            toolchain = None,
-            outputs = [out, ctx.outputs.out_pack, ctx.outputs.out_covdata],
-            execution_requirements = SUPPORTS_PATH_MAPPING_REQUIREMENT,
-            mnemonic = "GoToolchainBinaryBuild",
-            resource_set = _go_tool_binary_resources,
-        )
+    args = ctx.actions.args()
+    args.add_all(["run", "-trimpath", ctx.file._bootstrap])
+    args.add_all([sdk.go, home, ctx.outputs.out_pack, ctx.outputs.out_covdata, out])
+    args.add_all(ctx.files.srcs)
+
+    # This action can't support path mapping since env contains output paths.
+    ctx.actions.run(
+        executable = sdk.go,
+        arguments = [args],
+        env = env,
+        inputs = depset(
+            [ctx.file._bootstrap, goenv] + ctx.files.srcs,
+            transitive = [sdk.headers, sdk.srcs, sdk.libs, sdk.tools],
+        ),
+        toolchain = None,
+        outputs = [out, ctx.outputs.out_pack, ctx.outputs.out_covdata],
+        mnemonic = "GoToolchainBinaryBuild",
+        resource_set = _go_tool_binary_resources,
+    )
 
     return [DefaultInfo(
         files = depset([out]),
@@ -704,12 +653,9 @@ go_tool_binary = rule(
         ),
         "out_pack": attr.output(),
         "out_covdata": attr.output(),
-        "_binary_wrapper": attr.label(
+        "_bootstrap": attr.label(
             allow_single_file = True,
-            default = "//go/private/rules:binary_wrapper.sh",
-        ),
-        "_use_sh_toolchain_for_bootstrap_process_wrapper": attr.label(
-            default = Label("//go/config:experimental_use_sh_toolchain"),
+            default = "//go/private/rules:bootstrap.go",
         ),
     },
     executable = True,
@@ -725,7 +671,6 @@ rules_go as well as the `pack` and `covdata` tools provided by the Go SDK in
 source form only as of Go 1.25. Combining these builds into a single action
 drastically reduces the overall build time due to Go's own caching mechanism.
 """,
-    toolchains = [config_common.toolchain_type("@bazel_tools//tools/sh:toolchain_type", mandatory = False)],
 )
 
 def gc_linkopts(ctx):

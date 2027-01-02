@@ -40,6 +40,7 @@ bool_flag(
     visibility = ["//visibility:public"],
 )
 
+# No-op.
 bool_flag(
     name = "experimental_use_sh_toolchain",
     build_setting_default = False,
