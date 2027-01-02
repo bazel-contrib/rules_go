@@ -23,6 +23,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -47,6 +48,7 @@ func compilePkg(args []string) error {
 	var gcFlags, asmFlags, cppFlags, cFlags, cxxFlags, objcFlags, objcxxFlags, ldFlags quoteMultiFlag
 	var coverFormat string
 	var pgoprofile string
+	var exportOnly bool
 	fs.StringVar(&pack, "pack", "", "Path of the pack tool.")
 	fs.Var(&unfilteredSrcs, "src", ".go, .c, .cc, .m, .mm, .s, or .S file to be filtered and compiled")
 	fs.Var(&coverSrcs, "cover", ".go file that should be instrumented for coverage (must also be a -src)")
@@ -75,6 +77,7 @@ func compilePkg(args []string) error {
 	fs.StringVar(&coverFormat, "cover_format", "", "Emit source file paths in coverage instrumentation suitable for the specified coverage format")
 	fs.Var(&recompileInternalDeps, "recompile_internal_deps", "The import path of the direct dependencies that needs to be recompiled.")
 	fs.StringVar(&pgoprofile, "pgoprofile", "", "The pprof profile to consider for profile guided optimization.")
+	fs.BoolVar(&exportOnly, "export_only", false, "Only write the export data to the -o file, without compiling function bodies")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -138,7 +141,8 @@ func compilePkg(args []string) error {
 		cgoGoSrcsPath,
 		coverFormat,
 		recompileInternalDeps,
-		pgoprofile)
+		pgoprofile,
+		exportOnly)
 }
 
 func compileArchive(
@@ -172,6 +176,7 @@ func compileArchive(
 	coverFormat string,
 	recompileInternalDeps []string,
 	pgoprofile string,
+	exportOnly bool,
 ) error {
 	workDir, cleanup, err := goenv.workDir()
 	if err != nil {
@@ -184,7 +189,11 @@ func compileArchive(
 		// Otherwise, GoPack will complain if we try to add assembly or cgo objects.
 		// A truly empty archive does not include any references to source file paths, which
 		// ensures hermeticity even though the temp file path is random.
-		emptyGoFile, err := os.CreateTemp(filepath.Dir(outLinkObj), "*.go")
+		emptyGoDir := filepath.Dir(outLinkObj)
+		if exportOnly {
+			emptyGoDir = filepath.Dir(outInterfacePath)
+		}
+		emptyGoFile, err := os.CreateTemp(emptyGoDir, "*.go")
 		if err != nil {
 			return err
 		}
@@ -393,8 +402,10 @@ func compileArchive(
 		return err
 	}
 
-	if err := writeImports(outImportsPath, imports); err != nil {
-		return err
+	if outImportsPath != "" {
+		if err := writeImports(outImportsPath, imports); err != nil {
+			return err
+		}
 	}
 
 	// Build an embedcfg file mapping embed patterns to filenames.
@@ -450,8 +461,19 @@ func compileArchive(
 	}
 
 	// Compile the filtered .go files.
-	if err := compileGo(goenv, goSrcs, packagePath, importcfgPath, embedcfgPath, asmHdrPath, symabisPath, gcFlags, pgoprofile, outLinkObj, outInterfacePath, coverageCfg); err != nil {
+	if exportOnly {
+		// The compiler writes the export data before it compiles function
+		// bodies, so the linker object is never complete.
+		outLinkObj = filepath.Join(workDir, "_go_.o")
+	} else if outInterfacePath == "" {
+		// The export data is written by a separate export-only action.
+		outInterfacePath = filepath.Join(workDir, "_go_.x")
+	}
+	if err := compileGo(goenv, goSrcs, packagePath, importcfgPath, embedcfgPath, asmHdrPath, symabisPath, gcFlags, pgoprofile, outLinkObj, outInterfacePath, coverageCfg, exportOnly); err != nil {
 		return err
+	}
+	if exportOnly {
+		return nil
 	}
 
 	// Compile the .s files with Go's assembler, if this is not a cgo package.
@@ -557,7 +579,7 @@ func writeImports(path string, imports map[string]*archive) error {
 	return os.WriteFile(path, buf.Bytes(), 0o666)
 }
 
-func compileGo(goenv *env, srcs []string, packagePath, importcfgPath, embedcfgPath, asmHdrPath, symabisPath string, gcFlags []string, pgoprofile, outLinkobjPath, outInterfacePath, coverageCfg string) error {
+func compileGo(goenv *env, srcs []string, packagePath, importcfgPath, embedcfgPath, asmHdrPath, symabisPath string, gcFlags []string, pgoprofile, outLinkobjPath, outInterfacePath, coverageCfg string, exportOnly bool) error {
 	args := goenv.goTool("compile")
 	args = append(args, "-p", packagePath, "-importcfg", importcfgPath, "-pack")
 	if embedcfgPath != "" {
@@ -578,10 +600,60 @@ func compileGo(goenv *env, srcs []string, packagePath, importcfgPath, embedcfgPa
 	args = append(args, gcFlags...)
 	args = append(args, "-o", outInterfacePath)
 	args = append(args, "-linkobj", outLinkobjPath)
+	if exportOnly {
+		return compileGoExport(goenv, args, srcs, filepath.Dir(outLinkobjPath))
+	}
 	args = append(args, "--")
 	args = append(args, srcs...)
 	absArgs(args, []string{"-I", "-o", "-importcfg"})
 	return goenv.runCommand(args)
+}
+
+// compileGoExport runs the compiler until it has written the export data and
+// then stops it. If the compiler can't signal when the export data is ready,
+// it runs to completion instead.
+func compileGoExport(goenv *env, args, srcs []string, workDir string) error {
+	pipe, err := newExportPipe(workDir)
+	if err != nil {
+		args = append(args, "--")
+		args = append(args, srcs...)
+		absArgs(args, []string{"-I", "-o", "-importcfg"})
+		return goenv.runCommand(args)
+	}
+	defer pipe.close()
+	args = append(args, "-exportpipe="+pipe.path(), "--")
+	args = append(args, srcs...)
+	absArgs(args, []string{"-I", "-o", "-importcfg"})
+
+	cmd := exec.Command(args[0], args[1:]...)
+	buf := &bytes.Buffer{}
+	cmd.Stdout = buf
+	cmd.Stderr = buf
+	if goenv.verbose {
+		fmt.Fprintln(os.Stderr, formatCommand(cmd))
+	}
+	cleanup := passLongArgsInResponseFiles(cmd)
+	defer cleanup()
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("error starting subcommand %s: %w", cmd.Path, err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	signaled := make(chan bool, 1)
+	go func() { signaled <- pipe.wait() }()
+
+	select {
+	case <-signaled:
+		cmd.Process.Kill()
+		<-exited
+		err = nil
+	case err = <-exited:
+	}
+	os.Stderr.Write(relativizePaths(buf.Bytes()))
+	if err != nil {
+		return fmt.Errorf("error running subcommand %s: %w", cmd.Path, err)
+	}
+	return nil
 }
 
 func appendToArchive(goenv *env, pack, outPath string, objFiles []string) error {

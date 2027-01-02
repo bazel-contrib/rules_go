@@ -17,6 +17,7 @@ load(
     "//go/private:mode.bzl",
     "link_mode_arg",
 )
+load("//go/private:sdk.bzl", "parse_version")
 load("//go/private/actions:utils.bzl", "path_mapping_action_settings", "quote_opts")
 
 def _archive(v):
@@ -100,7 +101,21 @@ def emit_compilepkg(
     inputs_direct = (sources + embedsrcs + [sdk.package_list, go.toolchain._pack] +
                      [archive.data.export_file for archive in archives])
     inputs_transitive = [sdk.headers, sdk.tools, go.stdlib.libs, headers]
-    outputs = [out_lib, out_export, out_imports]
+    outputs = [out_lib, out_imports]
+
+    # With pipelined compilation, a separate action writes only the export
+    # data, so that dependent packages can be compiled while this package's
+    # function bodies are still being compiled. The compiler writes the export
+    # data before compiling function bodies since Go 1.28.
+    sdk_version = parse_version(sdk.version)
+    pipelined = (
+        go.pipelined_compilation and
+        not cgo and
+        sdk_version != None and
+        sdk_version[:2] >= (1, 28)
+    )
+    if not pipelined:
+        outputs.append(out_export)
 
     shared_args = go.builder_args(go)
     shared_args.add_all(sources, before_each = "-src")
@@ -141,11 +156,13 @@ def emit_compilepkg(
         shared_args.add("-p", importmap)
     shared_args.add("-package_list", sdk.package_list)
 
-    compile_args.add("-lo", out_lib)
-    compile_args.add("-o", out_export)
-    compile_args.add("-imports", out_imports)
+    out_args = go.actions.args()
+    out_args.add("-lo", out_lib)
+    if not pipelined:
+        out_args.add("-o", out_export)
+    out_args.add("-imports", out_imports)
     if out_cgo_export_h:
-        compile_args.add("-cgoexport", out_cgo_export_h)
+        out_args.add("-cgoexport", out_cgo_export_h)
         outputs.append(out_cgo_export_h)
     if testfilter:
         shared_args.add("-testfilter", testfilter)
@@ -194,20 +211,35 @@ def emit_compilepkg(
         compile_args.add("-pgoprofile", go.mode.pgoprofile)
         inputs_direct.append(go.mode.pgoprofile)
 
-    arguments = ["compilepkg", shared_args, compile_args]
-    if ldflags:
-        arguments.append(ldflags)
+    inputs = depset(inputs_direct, transitive = inputs_transitive)
+    extra_args = [ldflags] if ldflags else []
 
     go.actions.run(
-        inputs = depset(inputs_direct, transitive = inputs_transitive),
+        inputs = inputs,
         outputs = outputs,
         mnemonic = "GoCompilePkgExternal" if is_external_pkg else "GoCompilePkg",
         executable = go.toolchain._builder,
-        arguments = arguments,
+        arguments = ["compilepkg", shared_args, compile_args, out_args] + extra_args,
         env = env,
         toolchain = GO_TOOLCHAIN_LABEL,
         execution_requirements = execution_requirements,
     )
+
+    if pipelined:
+        export_args = go.actions.args()
+        export_args.add("-export_only")
+        export_args.add("-o", out_export)
+        go.actions.run(
+            inputs = inputs,
+            outputs = [out_export],
+            mnemonic = "GoCompileExportExternal" if is_external_pkg else "GoCompileExport",
+            executable = go.toolchain._builder,
+            arguments = ["compilepkg", shared_args, compile_args, export_args] + extra_args,
+            env = env,
+            toolchain = GO_TOOLCHAIN_LABEL,
+            execution_requirements = execution_requirements,
+            progress_message = "Compiling export data for %{label}",
+        )
 
     if have_nogo:
         _run_nogo(
