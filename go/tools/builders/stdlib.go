@@ -20,7 +20,6 @@ import (
 	"go/build"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
@@ -110,22 +109,6 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 	os.Setenv("CGO_CFLAGS", os.Getenv("CGO_CFLAGS")+" "+strings.Join(defaultCFlags(output, cc), " "))
 	os.Setenv("CGO_LDFLAGS", os.Getenv("CGO_LDFLAGS")+" "+strings.Join(defaultLdFlags(), " "))
 
-	// Allow flags in CGO_LDFLAGS that wouldn't pass the security check.
-	// Workaround for golang.org/issue/42565.
-	var b strings.Builder
-	sep := ""
-	cgoLdflags, _ := splitQuoted(os.Getenv("CGO_LDFLAGS"))
-	for _, f := range cgoLdflags {
-		b.WriteString(sep)
-		sep = "|"
-		b.WriteString(regexp.QuoteMeta(f))
-		// If the flag if -framework, the flag value needs to be in the same
-		// condition.
-		if f == "-framework" {
-			sep = " "
-		}
-	}
-	os.Setenv("CGO_LDFLAGS_ALLOW", b.String())
 	os.Setenv("GODEBUG", "installgoroot=all")
 
 	// Build the commands needed to build the std library in the right mode
@@ -167,6 +150,13 @@ You may need to use the flags --cpu=x64_windows --compiler=mingw-gcc.`)
 
 	if err := absCCCompiler(cgoEnvVars, cgoAbsEnvFlags); err != nil {
 		return fmt.Errorf("error modifying cgo environment to absolute path: %v", err)
+	}
+
+	// cgo records CGO_LDFLAGS in the archives. The cc wrapper puts the output
+	// root back, here and in GoLink.
+	if root := outputRoot(*out); root != "" {
+		os.Setenv("CGO_LDFLAGS", strings.ReplaceAll(os.Getenv("CGO_LDFLAGS"), root, stdlibRootPlaceholder))
+		os.Setenv(stdlibRootEnv, root)
 	}
 
 	installArgs := goenv.goCmd("install")
