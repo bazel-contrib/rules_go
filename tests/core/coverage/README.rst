@@ -36,3 +36,9 @@ coverdata_name_test
 
 Checks that a package that imports or declares the name ``coverdata`` compiles
 with coverage instrumentation.
+
+proto_coverage_test
+-------------------
+
+Checks that the generated sources of a ``go_proto_library`` are compiled with
+coverage instrumentation only if the target passes ``--instrumentation_filter``.

@@ -167,7 +167,7 @@ def _go_proto_library_impl(ctx):
         ctx.attr,
         resolver = _proto_library_to_source,
         generated_srcs = go_srcs,
-        coverage_instrumented = False,
+        _generated_cover_srcs = go_srcs if go.coverage_instrumented else [],
     )
     providers = [go_info]
     output_groups = {
