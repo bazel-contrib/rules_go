@@ -281,7 +281,10 @@ func runAndLogCommand(cmd *exec.Cmd, verbose bool) error {
 	if verbose {
 		fmt.Fprintln(os.Stderr, formatCommand(cmd))
 	}
-	cleanup := passLongArgsInResponseFiles(cmd)
+	cleanup, err := passLongArgsInResponseFiles(cmd)
+	if err != nil {
+		return err
+	}
 	defer cleanup()
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("error running subcommand %s: %w", cmd.Path, err)
@@ -531,7 +534,7 @@ func formatCommand(cmd *exec.Cmd) string {
 //
 // See https://github.com/golang/go/issues/18468 (Windows) and
 // https://github.com/golang/go/issues/37768 (Darwin).
-func passLongArgsInResponseFiles(cmd *exec.Cmd) (cleanup func()) {
+func passLongArgsInResponseFiles(cmd *exec.Cmd) (cleanup func(), err error) {
 	cleanup = func() {} // no cleanup by default
 	var argLen int
 	for _, arg := range cmd.Args {
@@ -544,15 +547,17 @@ func passLongArgsInResponseFiles(cmd *exec.Cmd) (cleanup func()) {
 	}
 	tf, err := ioutil.TempFile("", "args")
 	if err != nil {
-		log.Fatalf("error writing long arguments to response file: %v", err)
+		cleanup()
+		return nil, fmt.Errorf("error writing long arguments to response file: %w", err)
 	}
-	cleanup = func() { os.Remove(tf.Name()) }
+	cleanup = func() { tf.Close(); os.Remove(tf.Name()) }
 	var buf bytes.Buffer
 	// Go 1.27 switched to a GCC-compatible response file format. Older
 	// toolchains only understand backslash escapes for '\\' and '\n'.
 	gccFormat, err := onVersionOrHigher(27)
 	if err != nil {
-		log.Fatalf("error writing long arguments to response file: %v", err)
+		cleanup()
+		return nil, fmt.Errorf("error writing long arguments to response file: %w", err)
 	}
 	for _, arg := range cmd.Args[1:] {
 		buf.WriteString(formatArgForResponseFile(arg, gccFormat))
@@ -561,14 +566,16 @@ func passLongArgsInResponseFiles(cmd *exec.Cmd) (cleanup func()) {
 	if _, err := tf.Write(buf.Bytes()); err != nil {
 		tf.Close()
 		cleanup()
-		log.Fatalf("error writing long arguments to response file: %v", err)
+		cleanup()
+		return nil, fmt.Errorf("error writing long arguments to response file: %w", err)
 	}
 	if err := tf.Close(); err != nil {
 		cleanup()
-		log.Fatalf("error writing long arguments to response file: %v", err)
+		cleanup()
+		return nil, fmt.Errorf("error writing long arguments to response file: %w", err)
 	}
 	cmd.Args = []string{cmd.Args[0], "@" + tf.Name()}
-	return cleanup
+	return cleanup, nil
 }
 
 // quotePathIfNeeded quotes path if it contains whitespace and isn't already quoted.
