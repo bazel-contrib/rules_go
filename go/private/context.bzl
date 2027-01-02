@@ -685,6 +685,8 @@ def go_context(
         mode_kwargs["goarch"] = toolchain.default_goarch if goarch == "auto" else goarch
         if not cgo_available and (maybe_needs_cc_toolchain or CPP_TOOLCHAIN_TYPE in ctx.toolchains):
             if getattr(ctx.attr, "pure", None) == "off":
+                if cgo_disabled:
+                    fail("{} has pure explicitly set to off, but cgo is disabled for its platform".format(ctx.label))
                 fail("{} has pure explicitly set to off, but no C++ toolchain could be found for its platform".format(ctx.label))
             mode_kwargs["pure"] = True
         mode = GoConfigInfo(**mode_kwargs)
@@ -1132,7 +1134,8 @@ def _go_config_impl(ctx):
         static = ctx.attr.static[BuildSettingInfo].value,
         race = race,
         msan = msan,
-        pure = ctx.attr.pure[BuildSettingInfo].value,
+        # Go has no cgo for WebAssembly.
+        pure = ctx.attr.pure[BuildSettingInfo].value or toolchain.default_goarch == "wasm",
         strip = ctx.attr.strip,
         debug = ctx.attr.debug[BuildSettingInfo].value,
         linkmode = linkmode,

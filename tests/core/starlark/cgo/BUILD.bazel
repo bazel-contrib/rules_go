@@ -12,6 +12,14 @@ platform(
     constraint_values = [":os_does_not_exist"],
 )
 
+platform(
+    name = "wasm_platform",
+    constraint_values = [
+        "@platforms//cpu:wasm32",
+        "@platforms//os:wasi",
+    ],
+)
+
 # Make a fake Go toolchain for this platform
 toolchain(
     name = "fake_go_toolchain",
