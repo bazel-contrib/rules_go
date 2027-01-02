@@ -34,6 +34,7 @@ go_host_sdk_rule = repository_rule(
     implementation = _go_host_sdk_impl,
     environ = ["GOROOT"],
     attrs = {
+        "bzlmod_sdk_tools": attr.bool(),
         "version": attr.string(),
         "experiments": attr.string_list(
             doc = "Go experiments to enable via GOEXPERIMENT",
@@ -134,6 +135,7 @@ def _go_download_sdk_impl(ctx):
             "urls": ctx.attr.urls,
             "version": version,
             "strip_prefix": ctx.attr.strip_prefix,
+            "bzlmod_sdk_tools": ctx.attr.bzlmod_sdk_tools,
             "experimental_build_compiler_from_source": ctx.attr.experimental_build_compiler_from_source,
             "gofips140": ctx.attr.gofips140,
         }
@@ -146,6 +148,7 @@ def _go_download_sdk_impl(ctx):
 go_download_sdk_rule = repository_rule(
     implementation = _go_download_sdk_impl,
     attrs = {
+        "bzlmod_sdk_tools": attr.bool(),
         "goos": attr.string(),
         "goarch": attr.string(),
         "sdks": attr.string_list_dict(),
@@ -299,6 +302,7 @@ def go_toolchains_build_file_content(
     return "\n".join(loads + chunks)
 
 def _go_multiple_toolchains_impl(ctx):
+    ctx.file("sdk_tools.bzl", "SDK_TOOLS = " + repr(ctx.attr.sdk_tools) + "\n", executable = False)
     ctx.file(
         "BUILD.bazel",
         go_toolchains_build_file_content(
@@ -317,6 +321,7 @@ go_multiple_toolchains = repository_rule(
     implementation = _go_multiple_toolchains_impl,
     attrs = {
         "prefixes": attr.string_list(mandatory = True),
+        "sdk_tools": attr.string_list(),
         "sdk_repos": attr.string_list(mandatory = True),
         "sdk_types": attr.string_list(mandatory = True),
         "sdk_versions": attr.string_list(mandatory = True),
@@ -409,6 +414,7 @@ def _go_wrap_sdk_impl(ctx):
 go_wrap_sdk_rule = repository_rule(
     implementation = _go_wrap_sdk_impl,
     attrs = {
+        "bzlmod_sdk_tools": attr.bool(),
         "root_file": attr.label(
             mandatory = False,
             doc = "A file in the SDK root direcotry. Used to determine GOROOT.",
@@ -566,6 +572,9 @@ def _sdk_build_file(ctx, platform, version, experiments, goroot, gofips140 = "of
     ctx.file("ROOT")
     goos, _, goarch = platform.partition("_")
 
+    # Read the list when loading the BUILD file so changing tool requests
+    # does not require downloading or patching the SDK again.
+    bzlmod_sdk_tools = getattr(ctx.attr, "bzlmod_sdk_tools", False)
     ctx.template(
         "BUILD.bazel",
         ctx.path(sdk_build_file_override or ctx.attr._sdk_build_file),
@@ -576,6 +585,8 @@ def _sdk_build_file(ctx, platform, version, experiments, goroot, gofips140 = "of
             "{exe}": ".exe" if goos == "windows" else "",
             "{version}": version,
             "{experiments}": repr(experiments),
+            "{sdk_tools_load}": 'load("@go_toolchains//:sdk_tools.bzl", "SDK_TOOLS")' if bzlmod_sdk_tools else "",
+            "{tools}": "SDK_TOOLS" if bzlmod_sdk_tools else "[]",
             "{gofips140}": repr(gofips140),
             "{fips_packages}": repr(fips_packages),
             "{exec_compatible_with}": repr([
