@@ -92,6 +92,7 @@ def emit_link(
         # hardcoding the flag once it does (requires Bazel 9 and
         # https://github.com/bazelbuild/rules_cc/pull/982).
         extldflags.append("-Wl,-install_name,@rpath/" + executable.basename)
+    extldflags = [_quote_extldflag(f) for f in extldflags]
     gc_linkopts = gc_linkopts + go.mode.gc_linkopts
     gc_linkopts, extldflags = _extract_extldflags(gc_linkopts, extldflags)
     builder_args = go.builder_args(go, "link")
@@ -180,7 +181,7 @@ def emit_link(
         if has_shared_lib_extension(d.basename)
         for f in rpath.flags(go, d, executable = executable)
     ]))
-    extldflags.extend(cgo_rpaths)
+    extldflags.extend([_quote_extldflag(f) for f in cgo_rpaths])
 
     # Process x_defs, and record whether stamping is used.
     stamp_x_defs_volatile = False
@@ -251,6 +252,18 @@ def emit_link(
         toolchain = GO_TOOLCHAIN_LABEL,
         exec_group = exec_group,
     )
+
+def _quote_extldflag(flag):
+    """Quotes a single flag for -extldflags if it contains spaces.
+
+    The Go linker only recognizes quotes around a whole flag, and they can't be
+    escaped. A flag with spaces and both kinds of quotes is returned unchanged.
+    """
+    if " " in flag:
+        for quote in ["'", "\""]:
+            if quote not in flag:
+                return quote + flag + quote
+    return flag
 
 def _extract_extldflags(gc_linkopts, extldflags):
     """Extracts -extldflags from gc_linkopts and combines them into a single list.
