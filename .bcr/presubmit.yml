@@ -1,7 +1,7 @@
 matrix:
   platform:
-    - debian11
-    - ubuntu2004_arm64
+    - debian12
+    - ubuntu2404_arm64
     - macos_arm64
     - windows
   bazel: [7.*, 8.*, 9.*]
@@ -16,8 +16,8 @@ bcr_test_module:
   module_path: tests/bcr
   matrix:
     platform:
-      - debian11
-      - ubuntu2004_arm64
+      - debian12
+      - ubuntu2404_arm64
       - macos_arm64
       - windows
     bazel: [7.*, 8.*, 9.*]
