@@ -36,6 +36,7 @@ func instrumentForCoverage(
 		pkgName string,
 		infiles []string,
 		coverVar string,
+		coverdataName string,
 		coverMode string,
 		outfiles []string,
 		workDir string,
@@ -85,7 +86,7 @@ func instrumentForCoverage(
 		// Augment coverage source files to store a mapping of <importpath>/<filename> -> <execroot_relative_path>
 		// as this information is only known during compilation but is required when the rules_go generated
 		// test main exits and go coverage files are converted to lcov format.
-		if err := registerCoverage(outfile, coverVar+"coverdata", importPathFile, srcName); err != nil {
+		if err := registerCoverage(outfile, coverdataName, importPathFile, srcName); err != nil {
 			return nil, err
 		}
 	}
