@@ -4,4 +4,4 @@ import (
 	"testing"
 )
 
-func OkTest(t *testing.T) {}
+func TestOk(t *testing.T) {}

@@ -31,6 +31,10 @@ import (
 )
 -- fx_test.go --
 package fx
+
+import "testing"
+
+func Test(t *testing.T) {}
 -- internal/BUILD.bazel --
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 

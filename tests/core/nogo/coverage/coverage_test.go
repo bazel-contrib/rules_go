@@ -45,6 +45,10 @@ nogo(
 )
 -- coverage_target_test.go --
 package coverage_target_test
+
+import "testing"
+
+func Test(t *testing.T) {}
 `,
 		Nogo: `@//:nogo`,
 	})
