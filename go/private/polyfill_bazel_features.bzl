@@ -10,6 +10,8 @@ _POLYFILL_BAZEL_FEATURES = """bazel_features = struct(
     # Bazel 9, which is also the release that removed WORKSPACE support. Any
     # Bazel reaching this polyfill therefore predates the parameter.
     instrumented_files_info_has_baseline_coverage_files = False,
+    # label_flag and label_setting gained a scope attribute in Bazel 9.
+    label_build_setting_has_scope = False,
   ),
 )
 """

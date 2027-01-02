@@ -17,6 +17,10 @@ load(
     "paths",
 )
 load(
+    "@io_bazel_rules_nogo//:scope.bzl",
+    REGISTERED_NOGO = "NOGO",
+)
+load(
     "//go/private:mode.bzl",
     "LINKMODES",
 )
@@ -179,12 +183,14 @@ go_transition = transition(
     ] + TRANSITIONED_GO_SETTING_KEYS + _SETTING_KEY_TO_ORIGINAL_SETTING_KEY.values(),
 )
 
+_NOGO_SETTING_KEY = str(Label("@io_bazel_rules_nogo//:nogo"))
+
 # Every Go setting at its default value. The tool transitions below start from
 # this so that their configurations differ from the default one in as few
 # settings as possible, as each difference forks the configuration of
 # everything that is resolved in it, e.g. the C++ toolchain.
 _reset_transition_dict = dict({
-    "//go/private:bootstrap_nogo": False,
+    _NOGO_SETTING_KEY: REGISTERED_NOGO,
     "//go/config:static": False,
     "//go/config:msan": False,
     "//go/config:race": False,
@@ -235,8 +241,9 @@ def _go_tool_transition_impl(settings, _attr):
         new_settings[key] = _setting_before_go_transition(settings, key)
 
     # Keeps nogo from running on nogo's own dependencies, which would be a
-    # dependency cycle.
-    new_settings["//go/private:bootstrap_nogo"] = True
+    # dependency cycle. Without a registered nogo, this is the default value and
+    # doesn't fork the configuration.
+    new_settings[_NOGO_SETTING_KEY] = Label("//:default_nogo")
     return new_settings
 
 go_tool_transition = transition(
