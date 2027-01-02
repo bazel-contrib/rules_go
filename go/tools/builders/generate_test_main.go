@@ -163,6 +163,31 @@ func testsInShard() ([]testing.InternalTest, []testing.InternalExample) {
 	return tests, examples
 }
 
+// prematureExitDeps keeps the file that Bazel names in TEST_PREMATURE_EXIT_FILE
+// in place while the tests run, so that Bazel fails a test whose process ends
+// with status 0 before it reports its results.
+type prematureExitDeps struct {
+	testdeps.TestDeps
+	file string
+}
+
+func (d prematureExitDeps) SetPanicOnExit0(running bool) {
+	d.TestDeps.SetPanicOnExit0(running)
+	if d.file == "" {
+		return
+	}
+	var err error
+	if running {
+		err = os.WriteFile(d.file, nil, 0o666)
+	} else if err = os.Remove(d.file); os.IsNotExist(err) {
+		// testing.M.Run doesn't say that the tests run if it can't start a profile.
+		err = nil
+	}
+	if err != nil {
+		log.Fatalf("Failed to update TEST_PREMATURE_EXIT_FILE: %v", err)
+	}
+}
+
 func main() {
 	// When the test process is originally spawned by Bazel,
 	// it should run in a test directory.
@@ -205,7 +230,12 @@ func main() {
 	{{end}}
 
 	tests, examples := testsInShard()
-	m := testing.MainStart(testdeps.TestDeps{}, tests, benchmarks, fuzzTargets, examples)
+	prematureExitFile := bzltestutil.PrematureExitFile()
+	m := testing.MainStart(prematureExitDeps{file: prematureExitFile}, tests, benchmarks, fuzzTargets, examples)
+	if prematureExitFile != "" {
+		// Like 'go test', panic if a test calls os.Exit(0).
+		flag.Lookup("test.paniconexit0").Value.Set("true")
+	}
 
 	if filter := os.Getenv("TESTBRIDGE_TEST_ONLY"); filter != "" {
 		filters := strings.Split(filter, ",")

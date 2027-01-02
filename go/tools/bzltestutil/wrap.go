@@ -33,6 +33,7 @@ import (
 	"syscall"
 
 	"github.com/bazelbuild/rules_go/go/tools/bzltestutil/chdir"
+	"github.com/bazelbuild/rules_go/go/tools/bzltestutil/prematureexit"
 )
 
 // TestWrapperAbnormalExit is used by Wrap to indicate the child
@@ -126,6 +127,12 @@ func (m *streamMerger) Wait() {
 	m.wg.Wait()
 }
 
+// PrematureExitFile returns the file that Bazel expects the running tests to
+// keep in place, or "".
+func PrematureExitFile() string {
+	return prematureexit.File
+}
+
 func Wrap(pkg string) error {
 	var jsonBuffer bytes.Buffer
 	jsonConverter := NewConverter(&jsonBuffer, pkg, Timestamp)
@@ -167,6 +174,10 @@ func Wrap(pkg string) error {
 	}
 	cmd.Stderr = io.MultiWriter(os.Stderr, streamMerger.ErrW)
 	cmd.Stdout = io.MultiWriter(os.Stdout, streamMerger.OutW)
+	// The child runs the tests, so it is the one that has to update the file.
+	if prematureexit.File != "" {
+		cmd.Env = append(cmd.Env, prematureexit.WrappedEnv+"="+prematureexit.File)
+	}
 	streamMerger.Start()
 	err := cmd.Run()
 	streamMerger.ErrW.Close()

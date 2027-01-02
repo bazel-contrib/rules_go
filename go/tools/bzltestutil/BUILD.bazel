@@ -13,6 +13,7 @@ go_tool_library(
     visibility = ["//visibility:public"],
     deps = [
         "//go/tools/bzltestutil/chdir",
+        "//go/tools/bzltestutil/prematureexit",
         "//go/tools/coverdata",
     ],
 )
@@ -39,6 +40,7 @@ filegroup(
     srcs = [
         "//go/tools/bzltestutil/bincov:all_files",
         "//go/tools/bzltestutil/chdir:all_files",
+        "//go/tools/bzltestutil/prematureexit:all_files",
     ] + glob(
         ["**"],
         exclude = ["testdata/*"],

@@ -256,6 +256,11 @@ go_bazel_test(
     srcs = ["testmain_without_exit_test.go"],
 )
 
+go_bazel_test(
+    name = "premature_exit_test",
+    srcs = ["premature_exit_test.go"],
+)
+
 go_test(
     name = "wrapper_test",
     srcs = ["wrapper_test.go"],
