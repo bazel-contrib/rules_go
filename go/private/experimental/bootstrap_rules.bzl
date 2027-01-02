@@ -14,12 +14,12 @@
 
 load("//go/private:platforms.bzl", "GOARCH_CONSTRAINTS", "GOOS_CONSTRAINTS")
 
+# GoBootstrapSDK copies src into the generated GOROOT. Commands built from
+# that GOROOT can embed any of those files, including *_test.go files.
 _BOOTSTRAP_SRCS_EXCLUDE = [
     "BUILD.bazel",
     "version.bzl",
     "test/**",
-    "*_test.go",
-    "**/*_test.go",
 ]
 
 def _experimental_bootstrap_go_sdk_impl(ctx):

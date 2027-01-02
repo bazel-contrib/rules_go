@@ -52,6 +52,11 @@ filegroup(
 )
 
 define_sdk_repository_targets(
+    # SDK commands and their dependencies can embed files omitted by :srcs.
+    command_assets = glob(
+        STDLIB_SRCS_EXCLUDE,
+        allow_empty = True,
+    ),
     exec_compatible_with = {exec_compatible_with},
     experiments = {experiments},
     files_srcs = glob([

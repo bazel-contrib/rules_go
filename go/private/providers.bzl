@@ -45,6 +45,10 @@ GoArchive = provider(fields = [
 
 GoPath = provider()
 
+GoSDKCommandsInfo = provider(fields = {
+    "commands": "Map from Go SDK command names to executable Files for the execution platform.",
+})
+
 GoSDK = provider(
     doc = "Contains information about the Go SDK used in the toolchain",
     fields = {
