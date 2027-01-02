@@ -4,6 +4,7 @@ load(
     "string_flag",
     "string_list_flag",
 )
+load("//go/private:repeatable_flag.bzl", "repeatable_string_flag")
 
 # Universally scoped as Go tool binaries have to run on the execution platform,
 # which may only be able to run statically linked binaries.
@@ -83,6 +84,17 @@ filegroup(
 
 string_list_flag(
     name = "gc_goopts",
+    build_setting_default = [],
+    visibility = ["//visibility:public"],
+)
+
+# C, C++, Objective-C and Objective-C++ compiler options for cgo code only,
+# unlike --copt. One option per occurrence of the flag, never split at commas.
+# They come before --copt, --conlyopt, --cxxopt and the copts of a target (the
+# cxxopts for C++ and Objective-C++, the copts for the others), which can
+# override them.
+repeatable_string_flag(
+    name = "cgo_copts",
     build_setting_default = [],
     visibility = ["//visibility:public"],
 )

@@ -142,6 +142,13 @@ bzl_library(
 )
 
 bzl_library(
+    name = "repeatable_flag",
+    srcs = ["repeatable_flag.bzl"],
+    visibility = ["//go:__subpackages__"],
+    deps = ["@bazel_skylib//rules:common_settings"],
+)
+
+bzl_library(
     name = "nogo",
     srcs = ["nogo.bzl"],
     visibility = ["//go:__subpackages__"],
