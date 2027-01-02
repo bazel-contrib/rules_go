@@ -35,6 +35,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -45,6 +46,22 @@ import (
 )
 
 const nogoBaseConfigName = "_base"
+
+// collectAnalyzers keeps the first registration of each analyzer. A suite
+// may also include analyzers registered individually or by another suite.
+func collectAnalyzers(groups ...[]*analysis.Analyzer) []*analysis.Analyzer {
+	seen := make(map[*analysis.Analyzer]bool)
+	var ordered []*analysis.Analyzer
+	for _, group := range groups {
+		for _, a := range group {
+			if !seen[a] {
+				seen[a] = true
+				ordered = append(ordered, a)
+			}
+		}
+	}
+	return ordered
+}
 
 func init() {
 	if err := analysis.Validate(analyzers); err != nil {
@@ -488,6 +505,12 @@ func (act *action) execOnce() {
 		AllObjectFacts:    func() []analysis.ObjectFact { return act.pkg.facts.AllObjectFacts(factFilter) },
 		TypesSizes:        typesSizes,
 	}
+	pass.ReadFile = func(filename string) ([]byte, error) {
+		if err := checkReadable(pass, filename); err != nil {
+			return nil, err
+		}
+		return os.ReadFile(filename)
+	}
 	act.pass = pass
 
 	var err error
@@ -508,6 +531,19 @@ func (act *action) execOnce() {
 		}
 	}
 	act.err = err
+}
+
+// checkReadable follows golang.org/x/tools/internal/analysis/driverutil.CheckReadable.
+func checkReadable(pass *analysis.Pass, filename string) error {
+	if slices.Contains(pass.OtherFiles, filename) || slices.Contains(pass.IgnoredFiles, filename) {
+		return nil
+	}
+	for _, f := range pass.Files {
+		if pass.Fset.File(f.FileStart).Name() == filename {
+			return nil
+		}
+	}
+	return fmt.Errorf("Pass.ReadFile: %s is not among OtherFiles, IgnoredFiles, or names of Files", filename)
 }
 
 // load parses and type checks the source code in each file in filenames.
