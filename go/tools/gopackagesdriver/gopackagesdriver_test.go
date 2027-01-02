@@ -110,6 +110,83 @@ func main() {
 	fmt.Fprintln(os.Stderr, "Subdirectory Hello World!")
 }
 
+-- cmd/BUILD.bazel --
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_binary(
+    name = "with_srcs",
+    srcs = ["with_srcs.go"],
+)
+
+go_library(
+    name = "lib",
+    srcs = ["lib.go"],
+    importpath = "example.com/hello/cmd",
+)
+
+go_binary(
+    name = "with_embed",
+    embed = [":lib"],
+)
+
+# These change the configuration of their dependencies.
+go_binary(
+    name = "goos",
+    srcs = ["with_srcs.go"],
+    goarch = "amd64",
+    goos = "plan9",
+)
+
+go_binary(
+    name = "gotags",
+    srcs = ["with_srcs.go"],
+    gotags = ["tag"],
+)
+
+go_binary(
+    name = "linkmode",
+    srcs = ["with_srcs.go"],
+    linkmode = "pie",
+)
+
+go_binary(
+    name = "msan",
+    srcs = ["with_srcs.go"],
+    msan = "on",
+)
+
+go_binary(
+    name = "pgoprofile",
+    srcs = ["with_srcs.go"],
+    pgoprofile = "with_srcs.go",
+)
+
+go_binary(
+    name = "pure",
+    srcs = ["with_srcs.go"],
+    pure = "on",
+)
+
+go_binary(
+    name = "race",
+    srcs = ["with_srcs.go"],
+    race = "on",
+)
+
+-- cmd/with_srcs.go --
+package main
+
+import "os"
+
+func main() { os.Exit(0) }
+
+-- cmd/lib.go --
+package main
+
+import "os"
+
+func main() { os.Exit(0) }
+
 -- unattached.go --
 package unattached
 
@@ -271,6 +348,17 @@ func TestRelativePatternWildcardLookup(t *testing.T) {
 			return
 		}
 	})
+}
+
+func TestBinaryPatternLookup(t *testing.T) {
+	resp := runForTest(t, packages.DriverRequest{}, "cmd", "./...")
+
+	var roots []string
+	for _, root := range resp.Roots {
+		roots = append(roots, strings.TrimLeft(root, "@"))
+	}
+	// with_embed has no sources of its own: its package is the one of lib.
+	expectSetEquality(t, []string{"//cmd:lib", "//cmd:with_srcs"}, roots, "roots")
 }
 
 func TestExternalTests(t *testing.T) {
