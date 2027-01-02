@@ -292,8 +292,24 @@ contain the following key-value pairs:
 | ``flag.Value`` specified by the analyzer.                                                        |
 +----------------------------+---------------------------------------------------------------------+
 
-``nogo`` also supports a special key, ``_base``, that specifies the same config for all analyzers,
-even ones that aren't explicitly configured. See below for an example of its usage.
+An analyzer flag configured with the value ``${stdlib_dir}`` receives the directory
+containing the target Go standard library archives. The compiler install suffix
+selects the archives for the target architecture and build mode. For example,
+an analyzer named ``layout`` can register a string flag named ``stdlib-dir``
+and open ``internal/abi.a`` relative to the directory it receives.
+
+.. code:: json
+
+    {
+        "layout": {
+            "analyzer_flags": {
+                "stdlib-dir": "${stdlib_dir}"
+            }
+        }
+    }
+
+Use ``_base`` to set default ``only_files`` and ``exclude_files`` filters for all analyzers.
+Set ``analyzer_flags`` under the name of the analyzer that receives them.
 
 Example
 ^^^^^^^
