@@ -161,7 +161,7 @@ CGO_GOOS_GOARCH = {
 
 def _generate_constraints(names, bazel_constraints):
     return {
-        name: bazel_constraints.get(name, "@io_bazel_rules_go//go/toolchain:" + name)
+        name: str(Label(bazel_constraints.get(name, "//go/toolchain:" + name)))
         for name in names
     }
 
@@ -185,7 +185,7 @@ def _generate_platforms():
             name = goos + "_" + goarch,
             goos = goos,
             goarch = goarch,
-            constraints = constraints + ["@io_bazel_rules_go//go/toolchain:cgo_off"],
+            constraints = constraints + [str(Label("//go/toolchain:cgo_off"))],
             cgo = False,
         ))
         if (goos, goarch) in CGO_GOOS_GOARCH:
@@ -206,7 +206,7 @@ def _generate_platforms():
                 name = goos + "_" + goarch + "_cgo",
                 goos = goos,
                 goarch = goarch,
-                constraints = constraints + ["@io_bazel_rules_go//go/toolchain:cgo_on"] + mingw,
+                constraints = constraints + [str(Label("//go/toolchain:cgo_on"))] + mingw,
                 cgo = True,
             ))
 

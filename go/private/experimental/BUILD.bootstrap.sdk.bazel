@@ -1,5 +1,5 @@
-load("@io_bazel_rules_go//go/private:experimental/bootstrap_rules.bzl", "experimental_bootstrap_go_sdk")
-load("@io_bazel_rules_go//go/private:sdk_build_defs.bzl", "STDLIB_SRCS_EXCLUDE", "define_sdk_repository_targets")
+load("{rules_go}//go/private:experimental/bootstrap_rules.bzl", "experimental_bootstrap_go_sdk")
+load("{rules_go}//go/private:sdk_build_defs.bzl", "STDLIB_SRCS_EXCLUDE", "define_sdk_repository_targets")
 
 package(default_visibility = ["//visibility:public"])
 

@@ -17,6 +17,9 @@ load("//go/private:common.bzl", "executable_path")
 load("//go/private:nogo.bzl", "go_register_nogo")
 load("//go/private:platforms.bzl", "GOARCH_CONSTRAINTS", "GOOS_CONSTRAINTS")
 
+# The generated BUILD files only see the names of the module that has the extension.
+_RULES_GO = "@@" + Label("//go/private:sdk.bzl").repo_name
+
 # The oldest Go version with which go/runfiles and coverage work. Older versions
 # are not rejected.
 _MIN_SUPPORTED_VERSION = (1, 23, 0)
@@ -277,7 +280,7 @@ def go_toolchains_build_file_content(
         fail("all lists must have the same length")
 
     loads = [
-        """load("@io_bazel_rules_go//go/private:bazel_toolchains.bzl", "declare_bazel_toolchains")""",
+        """load("{}//go/private:bazel_toolchains.bzl", "declare_bazel_toolchains")""".format(_RULES_GO),
     ]
     chunks = [
         """package(default_visibility = ["//visibility:public"])""",
@@ -571,6 +574,7 @@ def _sdk_build_file(ctx, platform, version, experiments, goroot, gofips140 = "of
         ctx.path(sdk_build_file_override or ctx.attr._sdk_build_file),
         executable = False,
         substitutions = {
+            "{rules_go}": _RULES_GO,
             "{goos}": goos,
             "{goarch}": goarch,
             "{exe}": ".exe" if goos == "windows" else "",

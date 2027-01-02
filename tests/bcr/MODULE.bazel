@@ -56,6 +56,9 @@ use_repo(go_sdk, "go_default_sdk")
 # See https://github.com/bazel-contrib/rules_go/blob/master/go/toolchains.rst
 use_repo(go_sdk, "go_host_compatible_sdk_label")
 
+other_go_sdk = use_extension("@other_module//:extensions.bzl", "go_sdk")
+use_repo(other_go_sdk, other_go_toolchains = "go_toolchains")
+
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.module(
     path = "google.golang.org/grpc",
