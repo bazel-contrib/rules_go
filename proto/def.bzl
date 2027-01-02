@@ -111,9 +111,19 @@ def _proto_library_to_source(_go, attr, source, merge):
         compilers = [attr.compiler]
     else:
         compilers = attr.compilers
+    deps = source["deps"]
     for compiler in compilers:
         if GoInfo in compiler:
             merge(source, compiler[GoInfo])
+
+    # The packages in deps replace the ones that the compilers bring for the same import path, so
+    # that a program can use its own version of a runtime library such as gRPC.
+    replaced = {dep.data.importpath: None for dep in deps}
+    source["deps"] = deps + [
+        dep
+        for dep in source["deps"][len(deps):]
+        if dep.data.importpath not in replaced
+    ]
 
 def _go_proto_library_maybe_needs_cc_toolchain(ctx):
     compilers = [ctx.attr.compiler] if ctx.attr.compiler else ctx.attr.compilers
