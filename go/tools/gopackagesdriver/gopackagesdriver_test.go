@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -383,6 +384,30 @@ func TestIncompatible(t *testing.T) {
 	if rootLabels[incompatibleLabel] {
 		t.Fatalf("response contains root %s", incompatibleLabel)
 	}
+}
+
+func TestStdlibExportFilesWithPathMapping(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("path mapping needs a sandbox, which Bazel doesn't use on Windows by default")
+	}
+	oldBuildFlags := bazelBuildFlags
+	bazelBuildFlags = []string{
+		"--@io_bazel_rules_go//go/config:pure",
+		"--@io_bazel_rules_go//go/config:export_stdlib",
+		"--experimental_output_paths=strip",
+	}
+	defer func() { bazelBuildFlags = oldBuildFlags }()
+
+	resp := runForTest(t, packages.DriverRequest{}, "subhello", "file=subhello.go")
+	for _, pkg := range resp.Packages {
+		if isOsPkgID(pkg.ID) {
+			if _, err := os.Stat(pkg.ExportFile); err != nil {
+				t.Error(err)
+			}
+			return
+		}
+	}
+	t.Error("os package not found")
 }
 
 func TestUnattached(t *testing.T) {
